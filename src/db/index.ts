@@ -123,6 +123,7 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_venue_ts_idx ON events(venue_id, created_at);
 CREATE INDEX IF NOT EXISTS events_type_idx ON events(venue_id, event_type);
+CREATE INDEX IF NOT EXISTS events_analytics_idx ON events(venue_id, created_at, event_type, source, tag_id, item_id);
 
 CREATE TABLE IF NOT EXISTS suggestions (
   id TEXT PRIMARY KEY,
@@ -159,6 +160,9 @@ export function ensureDbReady(): Promise<void> {
         await client.execute('PRAGMA synchronous = NORMAL;');
         await client.execute('PRAGMA busy_timeout = 5000;');
         await client.execute('PRAGMA foreign_keys = ON;');
+        await client.execute('PRAGMA cache_size = -16000;');
+        await client.execute('PRAGMA temp_store = MEMORY;');
+        await client.execute('PRAGMA mmap_size = 67108864;');
       }
       const statements = SCHEMA_SQL.split(';')
         .map((s) => s.trim())

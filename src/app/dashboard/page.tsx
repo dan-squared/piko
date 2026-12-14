@@ -1,4 +1,5 @@
 import { getSessionUser } from '@/lib/auth';
+import { getDashboardPayload } from '@/lib/dashboard-data';
 import { OwnerPortalClient } from '@/components/dashboard/OwnerPortalClient';
 import { AuthForm } from '@/components/dashboard/AuthForm';
 
@@ -9,5 +10,6 @@ export default async function DashboardPage() {
   if (!user) {
     return <AuthForm mode="login" />;
   }
-  return <OwnerPortalClient />;
+  const initialData = await getDashboardPayload(user, '14d');
+  return <OwnerPortalClient initialData={initialData} />;
 }

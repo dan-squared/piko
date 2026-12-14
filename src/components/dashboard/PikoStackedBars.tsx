@@ -1,7 +1,6 @@
 'use client';
 
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
-import { animate, motion, useMotionValue } from 'framer-motion';
 
 export interface DailyScanPoint {
   day: string; // YYYY-MM-DD
@@ -15,7 +14,6 @@ const CH = 168;
 const SEG_GAP = 2;
 const LIFT = 2;
 const TIP_W = 148;
-const SPRING = { type: 'spring' as const, stiffness: 380, damping: 34 };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAY_MS = 86400000;
 
@@ -132,40 +130,36 @@ export function PikoStackedBars({
 
   const total = totals.reduce((a, b) => a + b, 0);
 
-  const ringX = useMotionValue(0);
-  const ringY = useMotionValue(0);
-  const ringH = useMotionValue(0);
-  const tipX = useMotionValue(0);
-  const was = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (at === null || at >= n) {
-      was.current = null;
-      return;
-    }
+  const ringStyle = useMemo<CSSProperties>(() => {
+    if (at === null || at >= n) return { width: bw + 6 };
     const L = layout[at];
     const left = at * (bw + g);
     const x = left - 3;
     const up = seen ? Math.max(12, L.top) : 0;
     const y = CH - LIFT - up - 3;
     const h = up + LIFT + 6;
+    return {
+      transform: `translate3d(${x}px, ${y}px, 0)`,
+      height: h,
+      width: bw + 6,
+      transition: 'transform 160ms var(--ease-out), height 160ms var(--ease-out), opacity 150ms ease',
+    };
+  }, [at, n, layout, bw, g, seen]);
+
+  const tipStyle = useMemo<CSSProperties>(() => {
+    if (at === null || at >= n) return { width: TIP_W };
+    const left = at * (bw + g);
     const right = left + bw + 10;
     const tx =
       right + TIP_W <= plotWidth || left - 10 - TIP_W < 0
         ? Math.min(plotWidth - TIP_W, right)
         : left - 10 - TIP_W;
-
-    const go = (mv: typeof ringX, v: number) => {
-      if (was.current === null) mv.set(v);
-      else animate(mv, v, SPRING);
+    return {
+      transform: `translate3d(${tx}px, 0, 0)`,
+      width: TIP_W,
+      transition: 'transform 160ms var(--ease-out), opacity 150ms ease',
     };
-    go(ringX, x);
-    go(ringY, y);
-    go(ringH, h);
-    go(tipX, tx);
-    was.current = at;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [at, n, bw, g, mode, seen, plotWidth, dailyData]);
+  }, [at, n, bw, g, plotWidth]);
 
   const pick = (e: React.PointerEvent) => {
     const b = plotRef.current?.getBoundingClientRect();
@@ -261,13 +255,9 @@ export function PikoStackedBars({
           </div>
         ))}
 
-        <motion.span
-          className="stb-ring"
-          aria-hidden="true"
-          style={{ x: ringX, y: ringY, height: ringH, width: bw + 6 }}
-        />
+        <span className="stb-ring" aria-hidden="true" style={ringStyle} />
 
-        <motion.div className="stb-tip" style={{ x: tipX, width: TIP_W }} aria-hidden={!cur}>
+        <div className="stb-tip" style={tipStyle} aria-hidden={!cur}>
           {cur && (
             <>
               <div className="stb-tip-head">
@@ -293,7 +283,7 @@ export function PikoStackedBars({
               )}
             </>
           )}
-        </motion.div>
+        </div>
       </div>
 
       <div className="stb-axis">

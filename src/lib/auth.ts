@@ -6,6 +6,15 @@ import { generateSessionToken, hashSessionToken } from './auth-crypto';
 
 export const SESSION_COOKIE = 'piko_session';
 const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
+const SESSION_MEM_TTL_MS = 30_000; // 30s hot session cache
+
+export interface SessionUser {
+  userId: string;
+  email: string;
+  name: string;
+}
+
+const sessionMemCache = new Map<string, { user: SessionUser; expiresAt: number }>();
 
 export async function createSession(userId: string): Promise<string> {
   await ensureDbReady();
@@ -39,20 +48,25 @@ export async function destroySession(): Promise<void> {
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (token) {
     const id = hashSessionToken(token);
+    sessionMemCache.delete(id);
     await db.delete(sessions).where(eq(sessions.id, id));
   }
   cookieStore.delete(SESSION_COOKIE);
 }
 
-export async function getSessionUser() {
-  await ensureDbReady();
+export async function getSessionUser(): Promise<SessionUser | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (!token) return null;
 
   const id = hashSessionToken(token);
   const now = Date.now();
+  const cached = sessionMemCache.get(id);
+  if (cached && cached.expiresAt > now) {
+    return cached.user;
+  }
 
+  await ensureDbReady();
   const rows = await db
     .select({
       userId: users.id,
@@ -64,7 +78,15 @@ export async function getSessionUser() {
     .where(and(eq(sessions.id, id), gt(sessions.expiresAt, now)))
     .limit(1);
 
-  return rows[0] ?? null;
+  const user = rows[0] ?? null;
+  if (user) {
+    if (sessionMemCache.size >= 500) {
+      const firstKey = sessionMemCache.keys().next().value;
+      if (firstKey !== undefined) sessionMemCache.delete(firstKey);
+    }
+    sessionMemCache.set(id, { user, expiresAt: now + SESSION_MEM_TTL_MS });
+  }
+  return user;
 }
 
 export async function getPrimaryVenueForUser(userId: string) {

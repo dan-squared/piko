@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import QRCode from 'qrcode';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
   Add01Icon,
@@ -17,7 +16,6 @@ import {
   Edit02Icon,
   Globe02Icon,
   InboxIcon,
-  LinkIcon,
   LogoutSquare01Icon,
   QrCodeIcon,
   RefreshIcon,
@@ -174,14 +172,19 @@ function formatRelativeTime(ts: number): string {
   return new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-export function OwnerPortalClient() {
+export function OwnerPortalClient({
+  initialData = null,
+}: {
+  initialData?: DashboardPayload | null;
+}) {
   const [tab, setTab] = useState<Tab>('overview');
   const [range, setRange] = useState<Range>('14d');
-  const [data, setData] = useState<DashboardPayload | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<DashboardPayload | null>(initialData);
+  const [loading, setLoading] = useState(!initialData);
   const [toast, setToast] = useState<string | null>(null);
   const [headerVisible, setHeaderVisible] = useState(true);
   const lastScrollY = useRef(0);
+  const hydratedInitial = useRef(Boolean(initialData));
 
   useEffect(() => {
     const onScroll = () => {
@@ -205,7 +208,7 @@ export function OwnerPortalClient() {
   const [showAddItem, setShowAddItem] = useState(false);
   const [useCustomCat, setUseCustomCat] = useState(false);
   const [newItem, setNewItem] = useState({
-    categoryId: '',
+    categoryId: initialData?.categories[0]?.id ?? '',
     customCategoryName: '',
     name: '',
     description: '',
@@ -228,9 +231,22 @@ export function OwnerPortalClient() {
   const [savingItem, setSavingItem] = useState(false);
 
   // Venue + Pay + Socials state
-  const [venueForm, setVenueForm] = useState<DashboardPayload['venue'] | null>(null);
-  const [payForm, setPayForm] = useState<DashboardPayload['paymentMethods']>([]);
-  const [socialRows, setSocialRows] = useState<SocialRow[]>([]);
+  const [venueForm, setVenueForm] = useState<DashboardPayload['venue'] | null>(
+    initialData?.venue ?? null
+  );
+  const [payForm, setPayForm] = useState<DashboardPayload['paymentMethods']>(
+    initialData?.paymentMethods ?? []
+  );
+  const [socialRows, setSocialRows] = useState<SocialRow[]>(() => {
+    const v = initialData?.venue;
+    if (!v) return [];
+    const rows: SocialRow[] = [];
+    if (v.instagramUrl) rows.push({ platform: 'instagram', url: v.instagramUrl });
+    if (v.tiktokUrl) rows.push({ platform: 'tiktok', url: v.tiktokUrl });
+    if (v.facebookUrl) rows.push({ platform: 'facebook', url: v.facebookUrl });
+    if (v.websiteUrl) rows.push({ platform: 'website', url: v.websiteUrl });
+    return rows;
+  });
   const [savingVenue, setSavingVenue] = useState(false);
 
   // Tags & QR state (tucked cleanly inside Venue tab)
@@ -285,6 +301,10 @@ export function OwnerPortalClient() {
   );
 
   useEffect(() => {
+    if (hydratedInitial.current && range === '14d') {
+      hydratedInitial.current = false;
+      return;
+    }
     load(range);
   }, [range, load]);
 
@@ -363,6 +383,31 @@ export function OwnerPortalClient() {
       popular?: boolean;
     }
   ) => {
+    // Optimistic 0ms update — no full dashboard refetch
+    const prevItems = data?.items;
+    setData((cur) => {
+      if (!cur) return cur;
+      return {
+        ...cur,
+        items: cur.items.map((it) =>
+          it.id === id
+            ? {
+                ...it,
+                ...(patch.name !== undefined ? { name: patch.name } : {}),
+                ...(patch.categoryId !== undefined ? { categoryId: patch.categoryId } : {}),
+                ...(patch.description !== undefined ? { description: patch.description } : {}),
+                ...(patch.ingredients !== undefined ? { ingredients: patch.ingredients } : {}),
+                ...(patch.fasting !== undefined ? { fasting: patch.fasting ? 1 : 0 } : {}),
+                ...(patch.imageUrl !== undefined ? { imageUrl: patch.imageUrl } : {}),
+                ...(patch.priceEtb !== undefined ? { priceEtb: patch.priceEtb } : {}),
+                ...(patch.available !== undefined ? { available: patch.available ? 1 : 0 } : {}),
+                ...(patch.popular !== undefined ? { popular: patch.popular ? 1 : 0 } : {}),
+              }
+            : it
+        ),
+      };
+    });
+
     const res = await fetch('/api/dashboard/menu', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -370,9 +415,12 @@ export function OwnerPortalClient() {
     });
     if (res.ok) {
       flash('Updated live');
-      load(range);
       return true;
     }
+    if (prevItems) {
+      setData((cur) => (cur ? { ...cur, items: prevItems } : cur));
+    }
+    flash('Could not update item');
     return false;
   };
 
@@ -415,12 +463,16 @@ export function OwnerPortalClient() {
   };
 
   const deleteItem = async (id: string) => {
+    const prevItems = data?.items;
+    setData((cur) => (cur ? { ...cur, items: cur.items.filter((i) => i.id !== id) } : cur));
     const res = await fetch(`/api/dashboard/menu?id=${encodeURIComponent(id)}&kind=item`, {
       method: 'DELETE',
     });
     if (res.ok) {
       flash('Item removed');
-      load(range);
+    } else if (prevItems) {
+      setData((cur) => (cur ? { ...cur, items: prevItems } : cur));
+      flash('Could not remove item');
     }
   };
 
@@ -495,6 +547,7 @@ export function OwnerPortalClient() {
   const openQrPreview = async (code: string, label: string) => {
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://piko.et';
     const url = `${origin}/t/${code}?src=qr`;
+    const QRCode = (await import('qrcode')).default;
     const dataUrl = await QRCode.toDataURL(url, {
       width: 512,
       margin: 2,
@@ -504,6 +557,17 @@ export function OwnerPortalClient() {
   };
 
   const toggleSuggestion = async (id: string, resolved: boolean) => {
+    const prev = data?.suggestions;
+    setData((cur) =>
+      cur
+        ? {
+            ...cur,
+            suggestions: cur.suggestions.map((s) =>
+              s.id === id ? { ...s, resolved: resolved ? 1 : 0 } : s
+            ),
+          }
+        : cur
+    );
     const res = await fetch('/api/suggestions', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -511,7 +575,8 @@ export function OwnerPortalClient() {
     });
     if (res.ok) {
       flash(resolved ? 'Marked resolved' : 'Moved to unread');
-      load(range);
+    } else if (prev) {
+      setData((cur) => (cur ? { ...cur, suggestions: prev } : cur));
     }
   };
 
@@ -519,7 +584,13 @@ export function OwnerPortalClient() {
     if (!data) return;
     const unread = data.suggestions.filter((s) => !s.resolved);
     if (unread.length === 0) return;
-    await Promise.all(
+    const prev = data.suggestions;
+    setData((cur) =>
+      cur
+        ? { ...cur, suggestions: cur.suggestions.map((s) => ({ ...s, resolved: 1 })) }
+        : cur
+    );
+    const results = await Promise.all(
       unread.map((s) =>
         fetch('/api/suggestions', {
           method: 'PATCH',
@@ -528,8 +599,11 @@ export function OwnerPortalClient() {
         })
       )
     );
-    flash('All messages resolved');
-    load(range);
+    if (results.every((r) => r.ok)) {
+      flash('All messages resolved');
+    } else {
+      setData((cur) => (cur ? { ...cur, suggestions: prev } : cur));
+    }
   };
 
   const bankSelectOptions = useMemo(
@@ -714,10 +788,9 @@ export function OwnerPortalClient() {
             <Link
               href={`/v/${data.venue.slug}`}
               target="_blank"
-              className="piko-press piko-pill-neutral inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium"
+              className="piko-press piko-pill-neutral inline-flex h-9 items-center rounded-full px-3.5 text-[13px] font-medium"
             >
-              <span>Live page</span>
-              <HugeiconsIcon icon={LinkIcon} size={14} strokeWidth={2} />
+              Live page
             </Link>
             <button
               type="button"

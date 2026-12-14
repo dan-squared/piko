@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db, ensureDbReady } from '@/db';
 import { events } from '@/db/schema';
@@ -37,22 +37,30 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false }, { status: 400 });
     }
 
-    // Use cached tag lookup instead of 2 extra SELECT roundtrips per interaction
-    const tagHit = parsed.data.tagCode ? await getCachedTagLookup(parsed.data.tagCode) : null;
+    const payload = parsed.data;
+    const ts = Date.now();
 
-    await ensureDbReady();
-    await db.insert(events).values({
-      id: newId('evt'),
-      venueId: parsed.data.venueId,
-      tagId: tagHit?.tagId ?? null,
-      eventType: parsed.data.eventType,
-      source: parsed.data.source,
-      itemId: parsed.data.itemId ?? null,
-      meta: parsed.data.meta ?? null,
-      createdAt: Date.now(),
+    // Flush event asynchronously after returning 202 so guest taps never wait on DB I/O
+    after(async () => {
+      try {
+        const tagHit = payload.tagCode ? await getCachedTagLookup(payload.tagCode) : null;
+        await ensureDbReady();
+        await db.insert(events).values({
+          id: newId('evt'),
+          venueId: payload.venueId,
+          tagId: tagHit?.tagId ?? null,
+          eventType: payload.eventType,
+          source: payload.source,
+          itemId: payload.itemId ?? null,
+          meta: payload.meta ?? null,
+          createdAt: ts,
+        });
+      } catch {
+        // Non-critical analytics write
+      }
     });
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true }, { status: 202 });
   } catch {
     return NextResponse.json({ ok: false }, { status: 500 });
   }

@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { db, ensureDbReady } from '@/db';
 import { events } from '@/db/schema';
 import { getCachedTagLookup } from '@/lib/venue-cache';
@@ -15,27 +15,31 @@ export async function GET(
   const srcParam = url.searchParams.get('src');
   const source = srcParam === 'qr' ? 'qr' : 'nfc';
 
-  // Cached tag lookup: 0 DB reads under high concurrency
+  // Two-tier cached tag lookup: <0.05ms in-memory hit, 0 DB reads under high concurrency
   const hit = await getCachedTagLookup(cleanCode);
   if (!hit || !hit.active) {
     return NextResponse.redirect(new URL('/', req.url), 302);
   }
 
-  // Deduplicate rapid repeat refreshes from same IP on the same tag to protect free-tier DB writes
+  // Non-blocking tap analytics via Next.js after(): 302 redirect returns immediately
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local';
   if (checkRateLimit(`tap:${ip}:${cleanCode}`, 4, 30_000)) {
-    await ensureDbReady();
-    await db
-      .insert(events)
-      .values({
-        id: newId('evt'),
-        venueId: hit.venueId,
-        tagId: hit.tagId,
-        eventType: 'tap_scan',
-        source,
-        createdAt: Date.now(),
-      })
-      .catch(() => {});
+    const ts = Date.now();
+    after(async () => {
+      try {
+        await ensureDbReady();
+        await db.insert(events).values({
+          id: newId('evt'),
+          venueId: hit.venueId,
+          tagId: hit.tagId,
+          eventType: 'tap_scan',
+          source,
+          createdAt: ts,
+        });
+      } catch {
+        // Non-critical analytics write
+      }
+    });
   }
 
   const res = NextResponse.redirect(

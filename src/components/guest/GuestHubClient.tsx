@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Drawer } from 'vaul';
-import { motion } from 'framer-motion';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
   ArrowRight01Icon,
@@ -747,44 +746,28 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
                     <button
                       type="button"
                       onClick={() => setActiveCat('all')}
-                      className={`relative px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-[color] duration-150 cursor-pointer ${
+                      className={`piko-press px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-[background-color,color,border-color] duration-150 cursor-pointer ${
                         activeCat === 'all'
-                          ? 'text-white'
+                          ? 'text-white border border-transparent'
                           : 'text-[#595959] bg-white border border-black/[0.06]'
                       }`}
+                      style={activeCat === 'all' ? { backgroundColor: accent } : undefined}
                     >
-                      {activeCat === 'all' && (
-                        <motion.span
-                          layoutId="guest-menu-cat"
-                          className="absolute inset-0 rounded-full"
-                          style={{ backgroundColor: accent }}
-                          transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                        />
-                      )}
-                      <span className="relative z-10">All</span>
+                      All
                     </button>
                     {items.some((i) => i.popular && i.available) && (
                       <button
                         type="button"
                         onClick={() => setActiveCat('popular')}
-                        className={`relative px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-[color] duration-150 cursor-pointer ${
+                        className={`piko-press inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-[background-color,color,border-color] duration-150 cursor-pointer ${
                           activeCat === 'popular'
-                            ? 'text-white'
+                            ? 'text-white border border-transparent'
                             : 'text-[#595959] bg-white border border-black/[0.06]'
                         }`}
+                        style={activeCat === 'popular' ? { backgroundColor: accent } : undefined}
                       >
-                        {activeCat === 'popular' && (
-                          <motion.span
-                            layoutId="guest-menu-cat"
-                            className="absolute inset-0 rounded-full"
-                            style={{ backgroundColor: accent }}
-                            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                          />
-                        )}
-                        <span className="relative z-10 inline-flex items-center gap-1">
-                          <HugeiconsIcon icon={StarIcon} size={12} strokeWidth={2} />
-                          Popular
-                        </span>
+                        <HugeiconsIcon icon={StarIcon} size={12} strokeWidth={2} />
+                        Popular
                       </button>
                     )}
                     {categories.map((cat) => (
@@ -792,21 +775,14 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
                         key={cat.id}
                         type="button"
                         onClick={() => setActiveCat(cat.id)}
-                        className={`relative px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-[color] duration-150 cursor-pointer ${
+                        className={`piko-press px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-[background-color,color,border-color] duration-150 cursor-pointer ${
                           activeCat === cat.id
-                            ? 'text-white'
+                            ? 'text-white border border-transparent'
                             : 'text-[#595959] bg-white border border-black/[0.06]'
                         }`}
+                        style={activeCat === cat.id ? { backgroundColor: accent } : undefined}
                       >
-                        {activeCat === cat.id && (
-                          <motion.span
-                            layoutId="guest-menu-cat"
-                            className="absolute inset-0 rounded-full"
-                            style={{ backgroundColor: accent }}
-                            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                          />
-                        )}
-                        <span className="relative z-10">{cat.name}</span>
+                        {cat.name}
                       </button>
                     ))}
                   </div>
