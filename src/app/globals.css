@@ -598,14 +598,82 @@ body {
   }
 }
 
+/* Hardware-accelerated Dashboard sliding nav pill (matches .stb-thumb) */
+.piko-nav-thumb {
+  transition: transform 240ms var(--ease-out);
+  will-change: transform;
+}
+
+/* Crisp compositor-only dashboard tab & overlay transitions (Emil animate skill) */
+@keyframes pikoTabEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pikoModalEnter {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes pikoToastEnter {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@keyframes pikoFadeOnly {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.piko-tab-panel {
+  animation: pikoTabEnter 180ms var(--ease-out) both;
+}
+
+.piko-modal-in {
+  animation: pikoModalEnter 200ms var(--ease-out) both;
+}
+
+.piko-toast-in {
+  animation: pikoToastEnter 200ms var(--ease-out) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-vaul-drawer],
   [data-vaul-overlay],
   .piko-press,
   .piko-press-icon,
   .stb-bar,
+  .stb-thumb,
+  .piko-nav-thumb,
   .piko-dd-menu {
     transition: opacity 160ms ease, background-color 160ms ease, color 160ms ease !important;
+  }
+  .piko-tab-panel,
+  .piko-modal-in,
+  .piko-toast-in {
+    animation: pikoFadeOnly 140ms ease both !important;
   }
   .piko-press:active,
   .piko-press-icon:active {

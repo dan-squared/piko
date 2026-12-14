@@ -21,6 +21,7 @@ import {
 } from '@hugeicons/core-free-icons';
 import { PikoMark } from '@/components/PikoMark';
 import { BankLogo, SocialBrandIcon } from '@/components/BrandIcons';
+import { parseIngredientsList } from '@/lib/ethiopia';
 import { getBankMeta, type SocialPlatform } from '@/lib/ethiopia';
 
 export interface GuestVenueData {
@@ -94,14 +95,6 @@ async function copyToClipboard(text: string): Promise<boolean> {
 
 function fmtEtb(amount: number): string {
   return `${amount.toLocaleString('en-US')} ETB`;
-}
-
-function parseIngredients(raw?: string): string[] {
-  if (!raw) return [];
-  return raw
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
 }
 
 export function GuestHubClient({ data }: { data: GuestVenueData }) {
@@ -865,16 +858,16 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
                       </p>
                     )}
 
-                    {parseIngredients(selectedItem.ingredients).length > 0 && (
+                    {parseIngredientsList(selectedItem.ingredients).length > 0 && (
                       <div className="mt-4 pt-4 border-t border-black/[0.06]">
                         <p className="text-[11.5px] font-medium text-[#737373] mb-2">
                           Ingredients
                         </p>
                         <div className="flex flex-wrap gap-1.5">
-                          {parseIngredients(selectedItem.ingredients).map((ing) => (
+                          {parseIngredientsList(selectedItem.ingredients).map((ing) => (
                             <span
                               key={ing}
-                              className="inline-flex items-center rounded-full border border-black/[0.06] bg-[#F5F5F7] px-3 py-1 text-[12px] font-normal text-[#262626]"
+                              className="inline-flex max-w-full items-center truncate whitespace-nowrap rounded-full border border-black/[0.06] bg-[#F5F5F7] px-3 py-1 text-[12px] font-normal text-[#262626]"
                             >
                               {ing}
                             </span>
@@ -898,7 +891,7 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
               ) : (
                 <div className="ios-group divide-y divide-black/[0.06] overflow-hidden">
                   {filteredItems.map((item) => {
-                    const ings = parseIngredients(item.ingredients);
+                    const ings = parseIngredientsList(item.ingredients);
                     const hasTags = Boolean(item.fasting) || !item.available;
                     return (
                       <button
@@ -960,13 +953,13 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
                               {ings.slice(0, 3).map((ing) => (
                                 <span
                                   key={ing}
-                                  className="inline-flex items-center rounded-full border border-black/[0.05] bg-[#F5F5F7] px-2 py-0.5 text-[11px] font-normal text-[#525252]"
+                                  className="inline-flex max-w-[180px] items-center truncate whitespace-nowrap rounded-full border border-black/[0.05] bg-[#F5F5F7] px-2 py-0.5 text-[11px] font-normal text-[#525252]"
                                 >
                                   {ing}
                                 </span>
                               ))}
                               {ings.length > 3 && (
-                                <span className="inline-flex items-center rounded-full bg-[#F5F5F7] px-2 py-0.5 text-[11px] font-medium text-[#737373] tnum">
+                                <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#F5F5F7] px-2 py-0.5 text-[11px] font-medium text-[#737373] tnum">
                                   +{ings.length - 3}
                                 </span>
                               )}

@@ -2,13 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { motion } from 'framer-motion';
 import QRCode from 'qrcode';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
   Add01Icon,
   Analytics01Icon,
-  ArrowUpRight01Icon,
   Cancel01Icon,
   CheckmarkCircle02Icon,
   Coffee01Icon,
@@ -19,6 +17,7 @@ import {
   Edit02Icon,
   Globe02Icon,
   InboxIcon,
+  LinkIcon,
   LogoutSquare01Icon,
   QrCodeIcon,
   RefreshIcon,
@@ -36,7 +35,10 @@ import { PikoSelect } from './PikoSelect';
 import { ImageUploadField } from './ImageUploadField';
 import {
   ETHIOPIAN_BANKS,
+  INGREDIENT_MAX_CHARS,
+  INGREDIENTS_TOTAL_MAX,
   SOCIAL_PLATFORMS,
+  formatIngredients,
   getBankMeta,
   toTitleCase,
   type SocialPlatform,
@@ -47,8 +49,6 @@ type Range = 'today' | '7d' | '14d' | '30d';
 type InboxStatusFilter = 'all' | 'unread' | 'resolved';
 type InboxRatingFilter = 'all' | 'low' | 'high';
 
-const TAB_SPRING = { type: 'spring' as const, stiffness: 460, damping: 36 };
-
 const RANGE_OPTIONS = [
   { value: 'today', label: 'Today' },
   { value: '7d', label: 'Last 7 days' },
@@ -56,18 +56,7 @@ const RANGE_OPTIONS = [
   { value: '30d', label: 'Last 30 days' },
 ] as const;
 
-const ACCENT_SWATCHES = [
-  { hex: '#4A1D0B', name: 'Espresso' },
-  { hex: '#1D1D1F', name: 'Graphite' },
-  { hex: '#FF0800', name: 'Piko Red' },
-  { hex: '#6B211C', name: 'Burgundy' },
-  { hex: '#C2410C', name: 'Terracotta' },
-  { hex: '#1B4332', name: 'Forest' },
-  { hex: '#1E3A5F', name: 'Navy' },
-  { hex: '#92400E', name: 'Amber' },
-  { hex: '#581C87', name: 'Plum' },
-  { hex: '#334155', name: 'Slate' },
-] as const;
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 interface DashboardPayload {
   user: { userId: string; email: string; name: string };
@@ -332,7 +321,7 @@ export function OwnerPortalClient() {
         customCategoryName: customCat || undefined,
         name: formattedName,
         description: newItem.description.trim(),
-        ingredients: newItem.ingredients.trim(),
+        ingredients: formatIngredients(newItem.ingredients),
         fasting: newItem.fasting,
         priceEtb: price,
         imageUrl: newItem.imageUrl,
@@ -415,7 +404,7 @@ export function OwnerPortalClient() {
         categoryId: editDraft.categoryId,
         priceEtb: price,
         description: editDraft.description.trim(),
-        ingredients: editDraft.ingredients.trim(),
+        ingredients: formatIngredients(editDraft.ingredients),
         fasting: editDraft.fasting,
         imageUrl: editDraft.imageUrl,
       });
@@ -581,8 +570,52 @@ export function OwnerPortalClient() {
 
   if (loading && !data) {
     return (
-      <div className="min-h-[100svh] bg-[#FAFAFA] flex items-center justify-center text-[14px] text-[#595959]">
-        Loading workspace...
+      <div className="piko-dash min-h-[100svh] overflow-x-clip bg-[#F5F5F7] pb-28 sm:pb-16">
+        <header className="sticky top-0 z-30 border-b border-black/[0.06] bg-white/90 backdrop-blur-xl">
+          <div className="mx-auto flex h-16 max-w-[1040px] items-center justify-between gap-4 px-4 sm:px-6">
+            <div className="flex items-center gap-3">
+              <PikoMark size={20} showWordmark={false} />
+              <span className="h-4 w-px bg-black/10" aria-hidden="true" />
+              <span className="h-4 w-28 rounded-full bg-[#ECEEF1] animate-pulse" />
+            </div>
+            <div className="hidden sm:block h-10 w-[336px] rounded-full bg-[#F2F2F4] animate-pulse" />
+            <div className="flex items-center gap-2">
+              <span className="h-9 w-24 rounded-full bg-[#ECEEF1] animate-pulse" />
+              <span className="h-9 w-9 rounded-full bg-[#ECEEF1] animate-pulse" />
+            </div>
+          </div>
+        </header>
+        <main className="mx-auto max-w-[1040px] px-4 sm:px-6 pt-6 sm:pt-8 space-y-6">
+          <div className="flex items-center justify-between gap-3">
+            <div className="space-y-2">
+              <div className="h-7 w-28 rounded-lg bg-[#E5E5EA] animate-pulse" />
+              <div className="h-4 w-56 rounded-full bg-[#ECEEF1] animate-pulse" />
+            </div>
+            <div className="h-9 w-32 rounded-full bg-[#ECEEF1] animate-pulse" />
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="piko-card space-y-3">
+                <div className="h-3.5 w-20 rounded-full bg-[#ECEEF1] animate-pulse" />
+                <div className="h-8 w-24 rounded-lg bg-[#E5E5EA] animate-pulse" />
+                <div className="h-3 w-28 rounded-full bg-[#F2F2F4] animate-pulse" />
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-7 piko-card h-[290px]">
+              <div className="h-4 w-32 rounded-full bg-[#ECEEF1] animate-pulse" />
+              <div className="mt-3 h-8 w-24 rounded-lg bg-[#E5E5EA] animate-pulse" />
+              <div className="mt-8 h-40 w-full rounded-xl bg-[#F5F5F7] animate-pulse" />
+            </div>
+            <div className="lg:col-span-5 piko-card h-[290px] space-y-3">
+              <div className="h-4 w-36 rounded-full bg-[#ECEEF1] animate-pulse" />
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="h-9 w-full rounded-xl bg-[#F5F5F7] animate-pulse" />
+              ))}
+            </div>
+          </div>
+        </main>
       </div>
     );
   }
@@ -604,6 +637,11 @@ export function OwnerPortalClient() {
     { id: 'inbox', label: 'Inbox', icon: InboxIcon, badge: unresolvedCount },
   ];
 
+  const activeTabIdx = Math.max(
+    0,
+    navTabs.findIndex((t) => t.id === tab)
+  );
+
   const usedSocials = new Set(socialRows.map((r) => r.platform));
   const availableSocials = SOCIAL_PLATFORMS.filter((p) => !usedSocials.has(p.value));
 
@@ -613,7 +651,7 @@ export function OwnerPortalClient() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-[#1D1D1F] text-white text-[13px] font-medium shadow-lg flex items-center gap-2 whitespace-nowrap"
+          className="piko-toast-in fixed bottom-24 sm:bottom-6 left-1/2 z-50 px-4 py-2.5 rounded-full bg-[#1D1D1F] text-white text-[13px] font-medium shadow-lg flex items-center gap-2 whitespace-nowrap"
         >
           <HugeiconsIcon icon={CheckmarkCircle02Icon} size={15} className="text-[#34C759]" />
           {toast}
@@ -638,11 +676,16 @@ export function OwnerPortalClient() {
             </span>
           </div>
 
-          {/* Centered Desktop 4-Tab Pill Bar */}
+          {/* Centered Desktop 4-Tab Pill Bar (Sliding thumb matches Day/Week .stb-thumb) */}
           <nav
             aria-label="Dashboard sections"
-            className="hidden sm:flex items-center gap-1 rounded-full bg-[#F2F2F4] p-1"
+            className="relative hidden sm:grid grid-cols-4 items-center rounded-full bg-[#F2F2F4] p-1"
           >
+            <span
+              aria-hidden="true"
+              className="piko-nav-thumb pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(25%-2px)] rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.08)]"
+              style={{ transform: `translateX(${activeTabIdx * 100}%)` }}
+            />
             {navTabs.map((t) => {
               const active = tab === t.id;
               return (
@@ -650,26 +693,17 @@ export function OwnerPortalClient() {
                   key={t.id}
                   type="button"
                   onClick={() => setTab(t.id)}
-                  className={`relative inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium transition-[color] duration-150 cursor-pointer ${
+                  className={`relative z-10 inline-flex h-8 min-w-[92px] items-center justify-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition-[color] duration-150 cursor-pointer ${
                     active ? 'text-[#111111]' : 'text-[#595959] hover:text-[#111111]'
                   }`}
                 >
-                  {active && (
-                    <motion.span
-                      layoutId="dash-desktop-tab"
-                      className="absolute inset-0 rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.08)]"
-                      transition={TAB_SPRING}
-                    />
-                  )}
-                  <span className="relative z-10 inline-flex items-center gap-1.5">
-                    <HugeiconsIcon icon={t.icon} size={14} strokeWidth={1.9} />
-                    <span>{t.label}</span>
-                    {t.badge && t.badge > 0 ? (
-                      <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FF0800] px-1 text-[10.5px] font-semibold text-white tnum">
-                        {t.badge}
-                      </span>
-                    ) : null}
-                  </span>
+                  <HugeiconsIcon icon={t.icon} size={14} strokeWidth={1.9} />
+                  <span>{t.label}</span>
+                  {t.badge && t.badge > 0 ? (
+                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FF0800] px-1 text-[10.5px] font-semibold text-white tnum">
+                      {t.badge}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
@@ -683,7 +717,7 @@ export function OwnerPortalClient() {
               className="piko-press piko-pill-neutral inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium"
             >
               <span>Live page</span>
-              <HugeiconsIcon icon={ArrowUpRight01Icon} size={14} strokeWidth={2} />
+              <HugeiconsIcon icon={LinkIcon} size={14} strokeWidth={2} />
             </Link>
             <button
               type="button"
@@ -704,7 +738,7 @@ export function OwnerPortalClient() {
             1. OVERVIEW TAB
            ================================================================= */}
         {tab === 'overview' && (
-          <div className="space-y-6">
+          <div key="overview" className="piko-tab-panel space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-[-0.03em] text-[#111111]">
@@ -727,7 +761,12 @@ export function OwnerPortalClient() {
                   aria-label="Refresh analytics"
                   className="piko-press flex h-9 w-9 items-center justify-center rounded-full border border-black/[0.1] bg-white text-[#595959] hover:text-[#111111] cursor-pointer"
                 >
-                  <HugeiconsIcon icon={RefreshIcon} size={15} strokeWidth={1.9} />
+                  <HugeiconsIcon
+                    icon={RefreshIcon}
+                    size={15}
+                    strokeWidth={1.9}
+                    className={loading ? 'animate-spin' : ''}
+                  />
                 </button>
               </div>
             </div>
@@ -815,7 +854,7 @@ export function OwnerPortalClient() {
             2. MENU TAB (Flexible Categories + Auto Title Case + Image Upload)
            ================================================================= */}
         {tab === 'menu' && (
-          <div className="space-y-6">
+          <div key="menu" className="piko-tab-panel space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-[-0.03em] text-[#111111]">
@@ -921,14 +960,26 @@ export function OwnerPortalClient() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div className="space-y-1.5">
-                    <label className="block text-[13px] font-medium text-[#404040]">
-                      Ingredients
-                    </label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-[13px] font-medium text-[#404040]">
+                        Ingredients
+                      </label>
+                      <span className="text-[11px] text-[#86868B] tnum">
+                        Max {INGREDIENT_MAX_CHARS} chars each
+                      </span>
+                    </div>
                     <input
                       type="text"
+                      maxLength={INGREDIENTS_TOTAL_MAX}
                       value={newItem.ingredients}
                       onChange={(e) => setNewItem((p) => ({ ...p, ingredients: e.target.value }))}
-                      placeholder="e.g. Double espresso, oat milk, cinnamon"
+                      onBlur={(e) =>
+                        setNewItem((p) => ({
+                          ...p,
+                          ingredients: formatIngredients(e.target.value),
+                        }))
+                      }
+                      placeholder="e.g. Double espresso, Oat milk, Cinnamon"
                       className="h-11 w-full rounded-xl border border-black/[0.1] bg-white px-3.5 text-[16px] sm:text-[14px] text-[#111111] placeholder:text-[#86868B] focus:border-[#111111] focus:outline-none"
                     />
                   </div>
@@ -1097,29 +1148,12 @@ export function OwnerPortalClient() {
                                   )}
                                 </div>
                               )}
-                              {item.ingredients && (
-                                <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                                  {item.ingredients
-                                    .split(',')
-                                    .map((s) => s.trim())
-                                    .filter(Boolean)
-                                    .slice(0, 3)
-                                    .map((ing) => (
-                                      <span
-                                        key={ing}
-                                        className="rounded-full border border-black/[0.05] bg-[#FAFAFA] px-2 py-0.5 text-[11px] text-[#595959]"
-                                      >
-                                        {ing}
-                                      </span>
-                                    ))}
-                                </div>
-                              )}
                             </div>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                          <div className="flex items-center justify-between gap-1.5 sm:justify-end sm:gap-2 sm:shrink-0">
                             {/* Inline ETB Price */}
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1.5 min-w-0">
                               <input
                                 type="number"
                                 inputMode="numeric"
@@ -1128,7 +1162,7 @@ export function OwnerPortalClient() {
                                 onChange={(e) =>
                                   setEditingPrices((p) => ({ ...p, [item.id]: e.target.value }))
                                 }
-                                className="tnum h-9 w-22 rounded-full border border-black/[0.1] bg-[#FAFAFA] px-3 text-[14px] font-medium text-[#111111] focus:border-[#111111] focus:bg-white focus:outline-none"
+                                className="tnum h-9 w-[72px] sm:w-20 rounded-full border border-black/[0.1] bg-[#FAFAFA] px-2.5 text-center text-[14px] font-medium text-[#111111] focus:border-[#111111] focus:bg-white focus:outline-none"
                               />
                               {dirty && (
                                 <button
@@ -1144,69 +1178,71 @@ export function OwnerPortalClient() {
                                       });
                                     }
                                   }}
-                                  className="piko-press h-9 rounded-full bg-[#111111] px-3 text-[12px] font-medium text-white cursor-pointer"
+                                  className="piko-press h-9 rounded-full bg-[#111111] px-2.5 text-[12px] font-medium text-white cursor-pointer"
                                 >
                                   Save
                                 </button>
                               )}
                             </div>
 
-                            {/* Edit Item & Photo */}
-                            <button
-                              type="button"
-                              aria-label={`Edit ${item.name}`}
-                              title="Edit photo, ingredients & fasting label"
-                              onClick={() =>
-                                editingItemId === item.id
-                                  ? setEditingItemId(null)
-                                  : startEditItem(item)
-                              }
-                              className={`piko-press flex h-9 w-9 items-center justify-center rounded-full border cursor-pointer ${
-                                editingItemId === item.id
-                                  ? 'border-[#111111] bg-[#111111] text-white'
-                                  : 'border-black/[0.08] bg-white text-[#595959] hover:text-[#111111]'
-                              }`}
-                            >
-                              <HugeiconsIcon icon={Edit02Icon} size={15} strokeWidth={1.9} />
-                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {/* Available Toggle */}
+                              <button
+                                type="button"
+                                onClick={() => updateItem(item.id, { available: !item.available })}
+                                className={`piko-press h-9 whitespace-nowrap rounded-full px-2.5 sm:px-3 text-[12px] font-medium cursor-pointer ${
+                                  item.available
+                                    ? 'bg-[#F2F2F4] text-[#111111] hover:bg-[#E5E5E7]'
+                                    : 'bg-zinc-900 text-white'
+                                }`}
+                              >
+                                {item.available ? 'In stock' : 'Sold out'}
+                              </button>
 
-                            {/* Available Toggle */}
-                            <button
-                              type="button"
-                              onClick={() => updateItem(item.id, { available: !item.available })}
-                              className={`piko-press h-9 rounded-full px-3 text-[12.5px] font-medium cursor-pointer ${
-                                item.available
-                                  ? 'bg-[#F2F2F4] text-[#111111] hover:bg-[#E5E5E7]'
-                                  : 'bg-zinc-900 text-white'
-                              }`}
-                            >
-                              {item.available ? 'In stock' : 'Sold out'}
-                            </button>
+                              {/* Edit Item & Photo */}
+                              <button
+                                type="button"
+                                aria-label={`Edit ${item.name}`}
+                                title="Edit photo, ingredients & fasting label"
+                                onClick={() =>
+                                  editingItemId === item.id
+                                    ? setEditingItemId(null)
+                                    : startEditItem(item)
+                                }
+                                className={`piko-press flex h-9 w-9 shrink-0 items-center justify-center rounded-full border cursor-pointer ${
+                                  editingItemId === item.id
+                                    ? 'border-[#111111] bg-[#111111] text-white'
+                                    : 'border-black/[0.08] bg-white text-[#595959] hover:text-[#111111]'
+                                }`}
+                              >
+                                <HugeiconsIcon icon={Edit02Icon} size={15} strokeWidth={1.9} />
+                              </button>
 
-                            {/* Popular Star */}
-                            <button
-                              type="button"
-                              aria-label={item.popular ? 'Remove from popular' : 'Mark popular'}
-                              title={item.popular ? 'Popular item' : 'Mark popular'}
-                              onClick={() => updateItem(item.id, { popular: !item.popular })}
-                              className={`piko-press flex h-9 w-9 items-center justify-center rounded-full border cursor-pointer ${
-                                item.popular
-                                  ? 'border-[#111111] bg-[#111111] text-white'
-                                  : 'border-black/[0.08] bg-white text-[#737373] hover:text-[#111111]'
-                              }`}
-                            >
-                              <HugeiconsIcon icon={StarIcon} size={15} strokeWidth={1.9} />
-                            </button>
+                              {/* Popular Star */}
+                              <button
+                                type="button"
+                                aria-label={item.popular ? 'Remove from popular' : 'Mark popular'}
+                                title={item.popular ? 'Popular item' : 'Mark popular'}
+                                onClick={() => updateItem(item.id, { popular: !item.popular })}
+                                className={`piko-press flex h-9 w-9 shrink-0 items-center justify-center rounded-full border cursor-pointer ${
+                                  item.popular
+                                    ? 'border-[#111111] bg-[#111111] text-white'
+                                    : 'border-black/[0.08] bg-white text-[#737373] hover:text-[#111111]'
+                                }`}
+                              >
+                                <HugeiconsIcon icon={StarIcon} size={15} strokeWidth={1.9} />
+                              </button>
 
-                            {/* Delete */}
-                            <button
-                              type="button"
-                              aria-label={`Delete ${item.name}`}
-                              onClick={() => deleteItem(item.id)}
-                              className="piko-press flex h-9 w-9 items-center justify-center rounded-full border border-black/[0.08] bg-white text-[#737373] hover:border-[#FF0800]/30 hover:text-[#FF0800] cursor-pointer"
-                            >
-                              <HugeiconsIcon icon={Delete02Icon} size={15} strokeWidth={1.9} />
-                            </button>
+                              {/* Delete */}
+                              <button
+                                type="button"
+                                aria-label={`Delete ${item.name}`}
+                                onClick={() => deleteItem(item.id)}
+                                className="piko-press flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-black/[0.08] bg-white text-[#737373] hover:border-[#FF0800]/30 hover:text-[#FF0800] cursor-pointer"
+                              >
+                                <HugeiconsIcon icon={Delete02Icon} size={15} strokeWidth={1.9} />
+                              </button>
+                            </div>
                           </div>
                         </div>
 
@@ -1272,16 +1308,28 @@ export function OwnerPortalClient() {
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <div className="space-y-1">
-                                <label className="block text-[12.5px] font-medium text-[#404040]">
-                                  Ingredients
-                                </label>
+                                <div className="flex items-center justify-between gap-2">
+                                  <label className="block text-[12.5px] font-medium text-[#404040]">
+                                    Ingredients
+                                  </label>
+                                  <span className="text-[11px] text-[#86868B] tnum">
+                                    Max {INGREDIENT_MAX_CHARS} chars each
+                                  </span>
+                                </div>
                                 <input
                                   type="text"
+                                  maxLength={INGREDIENTS_TOTAL_MAX}
                                   value={editDraft.ingredients}
                                   onChange={(e) =>
                                     setEditDraft((d) => ({ ...d, ingredients: e.target.value }))
                                   }
-                                  placeholder="e.g. Washed Yirgacheffe, oat milk, cinnamon"
+                                  onBlur={(e) =>
+                                    setEditDraft((d) => ({
+                                      ...d,
+                                      ingredients: formatIngredients(e.target.value),
+                                    }))
+                                  }
+                                  placeholder="e.g. Washed Yirgacheffe, Oat milk, Cinnamon"
                                   className="h-10 w-full rounded-xl border border-black/[0.1] bg-white px-3 text-[16px] sm:text-[13.5px] text-[#111111] focus:border-[#111111] focus:outline-none"
                                 />
                               </div>
@@ -1374,7 +1422,7 @@ export function OwnerPortalClient() {
             3. VENUE TAB (Identity + Upload + Ethiopian Banks + Socials + Review + QR)
            ================================================================= */}
         {tab === 'venue' && venueForm && (
-          <form onSubmit={saveVenue} className="space-y-6">
+          <form key="venue" onSubmit={saveVenue} className="piko-tab-panel space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-[-0.03em] text-[#111111]">
@@ -1430,59 +1478,40 @@ export function OwnerPortalClient() {
                     onChange={(url) => setVenueForm({ ...venueForm, coverUrl: url })}
                   />
 
-                  <div className="space-y-2.5 pt-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="block text-[13px] font-medium text-[#404040]">
-                        Brand color
+                  <div className="space-y-2 pt-1">
+                    <label className="block text-[13px] font-medium text-[#404040]">
+                      Brand color
+                    </label>
+                    <div className="flex items-center gap-2.5">
+                      <label
+                        title="Choose brand color"
+                        className="piko-press relative flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-full border border-black/[0.12] shadow-xs overflow-hidden"
+                        style={{
+                          backgroundColor: HEX_COLOR_RE.test(venueForm.accentColor)
+                            ? venueForm.accentColor
+                            : '#1D1D1F',
+                        }}
+                      >
+                        <input
+                          type="color"
+                          aria-label="Pick brand color"
+                          value={
+                            HEX_COLOR_RE.test(venueForm.accentColor)
+                              ? venueForm.accentColor
+                              : '#1D1D1F'
+                          }
+                          onChange={(e) =>
+                            setVenueForm({
+                              ...venueForm,
+                              accentColor: e.target.value.toUpperCase(),
+                            })
+                          }
+                          className="sr-only"
+                        />
                       </label>
-                      <span className="text-[12px] font-medium text-[#6E6E73] tnum uppercase">
-                        {venueForm.accentColor}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-5 gap-2">
-                      {ACCENT_SWATCHES.map((swatch) => {
-                        const active =
-                          venueForm.accentColor.toLowerCase() === swatch.hex.toLowerCase();
-                        return (
-                          <button
-                            key={swatch.hex}
-                            type="button"
-                            aria-label={`${swatch.name} (${swatch.hex})`}
-                            onClick={() => setVenueForm({ ...venueForm, accentColor: swatch.hex })}
-                            className={`piko-press flex flex-col items-center gap-1.5 rounded-2xl border p-2 cursor-pointer ${
-                              active
-                                ? 'border-[#1D1D1F] bg-[#F5F5F7]'
-                                : 'border-black/[0.06] bg-white hover:border-black/20'
-                            }`}
-                          >
-                            <span
-                              className="flex h-7 w-7 items-center justify-center rounded-full ring-1 ring-black/10"
-                              style={{ backgroundColor: swatch.hex }}
-                            >
-                              {active && (
-                                <HugeiconsIcon
-                                  icon={CheckmarkCircle02Icon}
-                                  size={14}
-                                  strokeWidth={2.4}
-                                  className="text-white"
-                                />
-                              )}
-                            </span>
-                            <span className="text-[11px] font-medium text-[#404040] truncate w-full text-center">
-                              {swatch.name}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <div className="flex items-center gap-2 pt-1">
-                      <span
-                        className="h-10 w-10 shrink-0 rounded-full border border-black/10"
-                        style={{ backgroundColor: venueForm.accentColor }}
-                      />
                       <input
                         type="text"
-                        aria-label="Custom hex color"
+                        aria-label="Brand color hex"
                         value={venueForm.accentColor}
                         onChange={(e) => {
                           const raw = e.target.value.trim();
@@ -1492,7 +1521,7 @@ export function OwnerPortalClient() {
                           });
                         }}
                         placeholder="#4A1D0B"
-                        className="tnum h-10 flex-1 min-w-0 rounded-2xl border border-black/[0.1] bg-white px-3.5 text-[16px] sm:text-[13.5px] font-medium uppercase text-[#1D1D1F] focus:border-[#1D1D1F] focus:outline-none"
+                        className="tnum h-12 flex-1 min-w-0 rounded-2xl border border-black/[0.1] bg-white px-4 text-[16px] sm:text-[14px] font-medium uppercase text-[#1D1D1F] focus:border-[#1D1D1F] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -1841,7 +1870,7 @@ export function OwnerPortalClient() {
             4. INBOX TAB (Organized with Status, Rating & Search Filters)
            ================================================================= */}
         {tab === 'inbox' && (
-          <div className="space-y-5">
+          <div key="inbox" className="piko-tab-panel space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-[-0.03em] text-[#111111]">
@@ -1987,12 +2016,17 @@ export function OwnerPortalClient() {
         )}
       </main>
 
-      {/* Floating Rounded Mobile Bottom Navigation Bar */}
+      {/* Floating Rounded Mobile Bottom Navigation Bar (Sliding thumb matches Day/Week) */}
       <nav
         aria-label="Mobile navigation"
-        className="sm:hidden fixed inset-x-4 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 mx-auto max-w-[380px] rounded-full border border-black/[0.08] bg-white/90 p-1.5 shadow-[0_14px_36px_-12px_rgba(0,0,0,0.18)] backdrop-blur-xl"
+        className="sm:hidden fixed inset-x-4 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 mx-auto max-w-[380px] rounded-full border border-black/[0.08] bg-white/92 p-1.5 shadow-[0_14px_36px_-12px_rgba(0,0,0,0.18)] backdrop-blur-xl"
       >
-        <div className="grid grid-cols-4 gap-1">
+        <div className="relative grid grid-cols-4">
+          <span
+            aria-hidden="true"
+            className="piko-nav-thumb pointer-events-none absolute top-0 bottom-0 left-0 w-1/4 rounded-full bg-[#1D1D1F]"
+            style={{ transform: `translateX(${activeTabIdx * 100}%)` }}
+          />
           {navTabs.map((t) => {
             const active = tab === t.id;
             return (
@@ -2000,10 +2034,8 @@ export function OwnerPortalClient() {
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={`piko-press relative flex flex-col items-center justify-center gap-0.5 rounded-full py-2 text-[11px] font-medium transition-[background-color,color] duration-150 cursor-pointer ${
-                  active
-                    ? 'bg-[#1D1D1F] text-white'
-                    : 'text-[#6E6E73] hover:text-[#1D1D1F]'
+                className={`relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-full py-2 text-[11px] font-medium transition-[color] duration-150 cursor-pointer select-none ${
+                  active ? 'text-white' : 'text-[#6E6E73]'
                 }`}
               >
                 <span className="relative">
@@ -2028,7 +2060,7 @@ export function OwnerPortalClient() {
           onClick={() => setQrModal(null)}
         >
           <div
-            className="w-full max-w-[360px] rounded-[28px] bg-white p-6 text-center shadow-2xl space-y-4"
+            className="piko-modal-in w-full max-w-[360px] rounded-[28px] bg-white p-6 text-center shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">

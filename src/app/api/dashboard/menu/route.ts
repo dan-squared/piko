@@ -5,7 +5,7 @@ import { db, ensureDbReady } from '@/db';
 import { menuCategories, menuItems } from '@/db/schema';
 import { getSessionUser, getPrimaryVenueForUser } from '@/lib/auth';
 import { sanitizeMediaUrl } from '@/lib/security';
-import { toTitleCase } from '@/lib/ethiopia';
+import { formatIngredients, toTitleCase } from '@/lib/ethiopia';
 import { revalidateVenueCache } from '@/lib/venue-cache';
 import { newId } from '@/db/seed';
 
@@ -20,7 +20,7 @@ const CreateItemSchema = z.object({
   customCategoryName: z.string().trim().max(60).optional(),
   name: z.string().trim().min(1).max(80),
   description: z.string().trim().max(260).optional().default(''),
-  ingredients: z.string().trim().max(300).optional().default(''),
+  ingredients: z.string().trim().max(240).optional().default(''),
   fasting: z.boolean().optional().default(false),
   priceEtb: z.number().int().min(1).max(500_000),
   imageUrl: z.string().trim().max(450_000).optional().default(''),
@@ -31,7 +31,7 @@ const UpdateItemSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(1).max(80).optional(),
   description: z.string().trim().max(260).optional(),
-  ingredients: z.string().trim().max(300).optional(),
+  ingredients: z.string().trim().max(240).optional(),
   fasting: z.boolean().optional(),
   priceEtb: z.number().int().min(1).max(500_000).optional(),
   imageUrl: z.string().trim().max(450_000).optional(),
@@ -119,7 +119,7 @@ export async function POST(req: Request) {
     categoryId: resolvedCategoryId,
     name: toTitleCase(parsed.data.name),
     description: parsed.data.description,
-    ingredients: parsed.data.ingredients,
+    ingredients: formatIngredients(parsed.data.ingredients),
     fasting: parsed.data.fasting ? 1 : 0,
     priceEtb: parsed.data.priceEtb,
     imageUrl: sanitizeMediaUrl(parsed.data.imageUrl),
@@ -156,7 +156,10 @@ export async function PATCH(req: Request) {
     .set({
       name: parsed.data.name ? toTitleCase(parsed.data.name) : cur.name,
       description: parsed.data.description ?? cur.description,
-      ingredients: parsed.data.ingredients ?? cur.ingredients,
+      ingredients:
+        parsed.data.ingredients !== undefined
+          ? formatIngredients(parsed.data.ingredients)
+          : cur.ingredients,
       fasting:
         parsed.data.fasting !== undefined ? (parsed.data.fasting ? 1 : 0) : cur.fasting,
       priceEtb: parsed.data.priceEtb ?? cur.priceEtb,

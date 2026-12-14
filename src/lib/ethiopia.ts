@@ -151,3 +151,38 @@ export function toTitleCase(input: string): string {
     })
     .join(' ');
 }
+
+export const INGREDIENT_MAX_CHARS = 24;
+export const INGREDIENTS_MAX_COUNT = 8;
+export const INGREDIENTS_TOTAL_MAX = 160;
+
+export function capitalizeFirst(input: string): string {
+  const clean = input.trim().replace(/\s+/g, ' ');
+  if (!clean) return '';
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
+export function parseIngredientsList(raw?: string): string[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(',')) {
+    let formatted = capitalizeFirst(part);
+    if (!formatted) continue;
+    if (formatted.length > INGREDIENT_MAX_CHARS) {
+      const cut = formatted.slice(0, INGREDIENT_MAX_CHARS);
+      const lastSpace = cut.lastIndexOf(' ');
+      formatted = (lastSpace > 10 ? cut.slice(0, lastSpace) : cut).trim();
+    }
+    const key = formatted.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(formatted);
+    if (out.length >= INGREDIENTS_MAX_COUNT) break;
+  }
+  return out;
+}
+
+export function formatIngredients(raw: string): string {
+  return parseIngredientsList(raw).join(', ');
+}
