@@ -1,26 +1,526 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --piko-bg: #ffffff;
+  --piko-surface: #ffffff;
+  --piko-surface-2: #f5f5f7;
+  --piko-surface-3: #eceef1;
+  --piko-border: rgba(0, 0, 0, 0.08);
+  --piko-border-strong: rgba(0, 0, 0, 0.14);
+  --piko-ink: #111111;
+  --piko-muted: #6e6e73;
+  --piko-muted-2: #86868b;
+  --piko-red: #e11d48;
+  --piko-red-hover: #be123c;
+  --piko-red-soft: #fff1f2;
+  --piko-good: #15803d;
+  --piko-good-soft: #ecfdf3;
+  --piko-warn: #b45309;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  background: var(--piko-bg);
+  color: var(--piko-ink);
+  font-family: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-optical-sizing: auto;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--piko-bg);
+  color: var(--piko-ink);
+  font-family: inherit;
+  min-height: 100dvh;
+  overflow-x: clip;
+}
+
+/* Tactile press feedback (Apple + Emil principles) */
+.piko-press {
+  transition: transform 150ms var(--ease-out), background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+}
+.piko-press:active {
+  transform: scale(0.97);
+}
+
+/* Tabular numbers for ETB prices, bank accounts, and analytics */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Typography optical tracking scale */
+.display-type {
+  letter-spacing: -0.035em;
+  line-height: 1.06;
+  font-optical-sizing: auto;
+}
+
+.heading-type {
+  letter-spacing: -0.025em;
+  line-height: 1.18;
+}
+
+/* iOS-grade Vaul bottom sheet styling */
+[data-vaul-drawer] {
+  touch-action: none;
+  will-change: transform;
+  transition: transform 0.45s var(--ease-drawer);
+}
+
+[data-vaul-overlay] {
+  transition: opacity 0.35s var(--ease-drawer);
+}
+
+/* Apple-style grouped sheet list (Images 1-3) */
+.ios-group {
+  background: #ffffff;
+  border-radius: 20px;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 8px 24px -12px rgba(0, 0, 0, 0.08);
+}
+
+.ios-sheet-surface {
+  background: #f5f5f7;
+  border-top-left-radius: 30px;
+  border-top-right-radius: 30px;
+  box-shadow: 0 -10px 40px -10px rgba(0, 0, 0, 0.16);
+}
+
+/* ==========================================================================
+   Orbe-inspired Piko Analytics & Dashboard Styles (White + Piko Red)
+   ========================================================================== */
+
+.piko-dash {
+  --a-bg: #ffffff;
+  --a-surface: #ffffff;
+  --a-surface-2: #f5f5f7;
+  --a-track: #f2f2f4;
+  --a-border: rgba(0, 0, 0, 0.08);
+  --a-border-strong: rgba(0, 0, 0, 0.14);
+  --a-ink: #111111;
+  --a-muted: #6e6e73;
+  --a-muted-2: #86868b;
+  --a-red: #e11d48;
+  --a-good: #15803d;
+  --a-bad: #b91c1c;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.005em;
+}
+
+.piko-card {
+  background: var(--a-surface);
+  border: 1px solid var(--a-border);
+  border-radius: 18px;
+  padding: 20px 22px;
+}
+
+/* Horizontal bars (Orbe pattern) */
+.piko-hbars {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.piko-hbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--a-surface-2);
+  overflow: hidden;
+}
+
+.piko-hbar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgba(225, 29, 72, 0.1);
+  border-radius: 10px;
+  pointer-events: none;
+  transition: width 500ms var(--ease-out);
+}
+
+.piko-hbar-label {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--a-ink);
+}
+
+.piko-hbar-value {
+  position: relative;
+  z-index: 1;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--a-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* EAT Peak-hours Heatmap (Orbe pattern in Piko Red) */
+.piko-heat-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 520px;
+}
+
+.piko-heat-axis,
+.piko-heat-row {
+  display: grid;
+  grid-template-columns: 34px repeat(24, minmax(0, 1fr));
+  gap: 4px;
+  align-items: center;
+}
+
+.piko-heat-axis span {
+  font-size: 10.5px;
+  color: var(--a-muted-2);
+  text-align: center;
+}
+
+.piko-heat-day {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--a-muted);
+}
+
+.piko-heat-cell {
+  aspect-ratio: 1;
+  border-radius: 4px;
+  background: #f2f2f4;
+  transition: transform 140ms var(--ease-out);
+}
+
+.piko-heat-cell[data-level="1"] {
+  background: #ffe4e6;
+}
+.piko-heat-cell[data-level="2"] {
+  background: #fda4af;
+}
+.piko-heat-cell[data-level="3"] {
+  background: #f43f5e;
+}
+.piko-heat-cell[data-level="4"] {
+  background: #e11d48;
+}
+.piko-heat-cell[data-peak="true"] {
+  box-shadow: 0 0 0 1.5px #111111;
+}
+
+/* Interactive Stacked Bars (Orbe pattern adapted to Piko White + Red) */
+.stb {
+  --stb-c1: #e11d48; /* NFC Taps */
+  --stb-c2: #18181b; /* QR Scans */
+  --stb-alert: #fda4af;
+  --stb-slab: #ffffff;
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.stb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stb-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--piko-muted);
+}
+
+.stb-seg-ctl {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: 999px;
+  background: #f2f2f4;
+}
+
+.stb-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  transition: transform 240ms var(--ease-out);
+}
+
+.stb-seg-ctl[data-mode="Week"] .stb-thumb {
+  transform: translateX(100%);
+}
+
+.stb-tab {
+  position: relative;
+  z-index: 1;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--piko-muted);
+  transition: color 160ms ease;
+}
+
+.stb-tab[data-on="true"] {
+  color: var(--piko-ink);
+}
+
+.stb-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.stb-num {
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.stb-unit {
+  font-size: 13px;
+  color: var(--piko-muted);
+}
+
+.stb-plot {
+  position: relative;
+  margin-top: 18px;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.stb-base {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.stb-col {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.stb-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-radius: var(--stb-r, 3px);
+  background: var(--c);
+  transition: height 420ms var(--ease-out), bottom 420ms var(--ease-out), opacity 180ms ease;
+}
+
+.stb[data-scrub] .stb-col:not([data-on]) .stb-bar {
+  opacity: 0.28;
+}
+
+.stb-ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: var(--stb-rr, 6px);
+  border: 1.5px solid #111111;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.stb[data-scrub] .stb-ring {
+  opacity: 1;
+}
+
+.stb-tip {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  z-index: 10;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(0, 0, 0, 0.09);
+  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.16);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms ease;
+  font-size: 12px;
+}
+
+.stb[data-scrub] .stb-tip {
+  opacity: 1;
+}
+
+.stb-tip-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  color: var(--piko-muted);
+}
+
+.stb-tip-head b {
+  color: var(--piko-ink);
+  font-weight: 600;
+}
+
+.stb-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  color: var(--piko-muted);
+}
+
+.stb-tip-row i {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--c);
+  flex: none;
+}
+
+.stb-tip-row b {
+  margin-left: auto;
+  color: var(--piko-ink);
+  font-weight: 600;
+}
+
+.stb-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--piko-muted-2);
+}
+
+.stb-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--piko-muted);
+}
+
+.stb-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stb-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+/* Origin-aware Dropdown (Orbe pattern) */
+.piko-dd {
+  position: relative;
+}
+
+.piko-dd-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+  color: #111111;
+  transition: transform 140ms var(--ease-out), border-color 140ms ease, background-color 140ms ease;
+}
+
+.piko-dd-trigger:active {
+  transform: scale(0.97);
+}
+
+.piko-dd-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 40;
+  min-width: 156px;
+  padding: 5px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.09);
+  box-shadow: 0 14px 32px -10px rgba(0, 0, 0, 0.14);
+  transform-origin: top right;
+  opacity: 0;
+  transform: scale(0.95) translateY(-4px);
+  pointer-events: none;
+  transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
+}
+
+.piko-dd-menu[data-open="true"] {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  pointer-events: auto;
+}
+
+.piko-dd-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  font-size: 13px;
+  color: #111111;
+  cursor: pointer;
+}
+
+.piko-dd-option[data-active="true"] {
+  background: #f5f5f7;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .piko-dd-trigger:hover {
+    border-color: rgba(0, 0, 0, 0.22);
+    background: #fafafa;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-vaul-drawer],
+  [data-vaul-overlay],
+  .piko-press,
+  .stb-bar,
+  .piko-dd-menu {
+    transition: opacity 180ms ease !important;
+  }
 }
