@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { eq } from 'drizzle-orm';
@@ -11,14 +12,14 @@ import { newId } from '@/db/seed';
 const SignupSchema = z.object({
   name: z.string().trim().min(2).max(80),
   email: z.string().trim().email().max(120),
-  password: z.string().min(6).max(100),
+  password: z.string().min(8).max(100),
   venueName: z.string().trim().min(2).max(80),
 });
 
 export async function POST(req: Request) {
   try {
-    const ip = req.headers.get('x-forwarded-for') ?? 'local';
-    if (!checkRateLimit(`signup:${ip}`, 10, 60_000)) {
+    const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local';
+    if (!checkRateLimit(`signup:${ip}`, 5, 60_000)) {
       return NextResponse.json({ error: 'Too many requests. Please wait a minute.' }, { status: 429 });
     }
 
@@ -41,11 +42,11 @@ export async function POST(req: Request) {
     const now = Date.now();
     const userId = newId('usr');
     const venueId = newId('ven');
-    let slug = slugify(parsed.data.venueName) || `venue-${Math.floor(1000 + Math.random() * 9000)}`;
+    let slug = slugify(parsed.data.venueName) || `venue-${crypto.randomInt(1000, 9999)}`;
 
     const slugTaken = await db.select({ id: venues.id }).from(venues).where(eq(venues.slug, slug)).limit(1);
     if (slugTaken.length > 0) {
-      slug = `${slug}-${Math.floor(100 + Math.random() * 899)}`;
+      slug = `${slug}-${crypto.randomInt(100, 999)}`;
     }
 
     await db.insert(users).values({
@@ -102,7 +103,7 @@ export async function POST(req: Request) {
       sortOrder: 0,
     });
 
-    const code = String(Math.floor(1000 + Math.random() * 8999));
+    const code = String(crypto.randomInt(1000, 9999));
     await db.insert(tableTags).values({
       id: newId('tag'),
       venueId,

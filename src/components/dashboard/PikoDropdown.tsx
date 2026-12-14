@@ -115,7 +115,7 @@ export function PikoDropdown<T extends string>({
                 icon={CheckmarkCircle02Icon}
                 size={15}
                 strokeWidth={2}
-                className="text-[#E11D48]"
+                className="text-[#111111]"
               />
             )}
           </li>

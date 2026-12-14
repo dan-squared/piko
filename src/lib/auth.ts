@@ -1,5 +1,5 @@
 import { cookies } from 'next/headers';
-import { eq, and, gt } from 'drizzle-orm';
+import { eq, and, gt, lt } from 'drizzle-orm';
 import { db, ensureDbReady } from '@/db';
 import { sessions, users, venues } from '@/db/schema';
 import { generateSessionToken, hashSessionToken } from './auth-crypto';
@@ -12,6 +12,8 @@ export async function createSession(userId: string): Promise<string> {
   const token = generateSessionToken();
   const id = hashSessionToken(token);
   const now = Date.now();
+  // Prune expired sessions opportunistically
+  await db.delete(sessions).where(lt(sessions.expiresAt, now)).catch(() => {});
   await db.insert(sessions).values({
     id,
     userId,

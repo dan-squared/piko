@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { eq } from 'drizzle-orm';
 import { db, ensureDbReady } from '@/db';
-import { events, venues, tableTags } from '@/db/schema';
+import { events } from '@/db/schema';
 import { checkRateLimit } from '@/lib/security';
+import { getCachedTagLookup } from '@/lib/venue-cache';
 import { newId } from '@/db/seed';
 
 const TrackSchema = z.object({
@@ -17,6 +17,7 @@ const TrackSchema = z.object({
     'pay_copy',
     'wifi_open',
     'wifi_copy',
+    'review_click',
   ]),
   source: z.enum(['nfc', 'qr', 'direct']).optional().default('direct'),
   itemId: z.string().max(64).optional(),
@@ -25,42 +26,25 @@ const TrackSchema = z.object({
 
 export async function POST(req: Request) {
   try {
-    const ip = req.headers.get('x-forwarded-for') ?? 'local';
-    if (!checkRateLimit(`track:${ip}`, 120, 60_000)) {
-      return NextResponse.json({ ok: false }, { status: 429 });
+    const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local';
+    if (!checkRateLimit(`track:${ip}`, 90, 60_000)) {
+      return NextResponse.json({ ok: true }, { status: 202 });
     }
 
-    await ensureDbReady();
     const body = await req.json();
     const parsed = TrackSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ ok: false }, { status: 400 });
     }
 
-    const venueExists = await db
-      .select({ id: venues.id })
-      .from(venues)
-      .where(eq(venues.id, parsed.data.venueId))
-      .limit(1);
+    // Use cached tag lookup instead of 2 extra SELECT roundtrips per interaction
+    const tagHit = parsed.data.tagCode ? await getCachedTagLookup(parsed.data.tagCode) : null;
 
-    if (venueExists.length === 0) {
-      return NextResponse.json({ ok: false }, { status: 404 });
-    }
-
-    let tagId: string | null = null;
-    if (parsed.data.tagCode) {
-      const tag = await db
-        .select({ id: tableTags.id })
-        .from(tableTags)
-        .where(eq(tableTags.code, parsed.data.tagCode))
-        .limit(1);
-      tagId = tag[0]?.id ?? null;
-    }
-
+    await ensureDbReady();
     await db.insert(events).values({
       id: newId('evt'),
       venueId: parsed.data.venueId,
-      tagId,
+      tagId: tagHit?.tagId ?? null,
       eventType: parsed.data.eventType,
       source: parsed.data.source,
       itemId: parsed.data.itemId ?? null,

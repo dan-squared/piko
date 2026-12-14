@@ -4,23 +4,24 @@ import { eq } from 'drizzle-orm';
 import { db, ensureDbReady } from '@/db';
 import { venues, paymentMethods } from '@/db/schema';
 import { getSessionUser, getPrimaryVenueForUser } from '@/lib/auth';
-import { sanitizeUrl } from '@/lib/security';
+import { sanitizeMediaUrl, sanitizeUrl } from '@/lib/security';
+import { revalidateVenueCache } from '@/lib/venue-cache';
 import { newId } from '@/db/seed';
 
 const PaymentInputSchema = z.object({
   id: z.string().optional(),
-  provider: z.enum(['telebirr', 'cbe', 'boa', 'dashen', 'awash', 'other']),
-  label: z.string().trim().min(1).max(60),
+  provider: z.string().trim().min(1).max(32),
+  label: z.string().trim().min(1).max(80),
   accountName: z.string().trim().min(1).max(100),
   accountNumber: z.string().trim().min(3).max(40),
-  qrImageUrl: z.string().trim().max(500).optional().default(''),
+  qrImageUrl: z.string().trim().max(450_000).optional().default(''),
 });
 
 const UpdateVenueSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
   tagline: z.string().trim().max(120).optional(),
-  coverUrl: z.string().trim().max(500).optional(),
-  logoUrl: z.string().trim().max(500).optional(),
+  coverUrl: z.string().trim().max(450_000).optional(),
+  logoUrl: z.string().trim().max(450_000).optional(),
   accentColor: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
@@ -29,9 +30,12 @@ const UpdateVenueSchema = z.object({
   wifiPassword: z.string().trim().max(80).optional(),
   instagramUrl: z.string().trim().max(240).optional(),
   tiktokUrl: z.string().trim().max(240).optional(),
-  mapsUrl: z.string().trim().max(240).optional(),
+  facebookUrl: z.string().trim().max(240).optional(),
+  websiteUrl: z.string().trim().max(240).optional(),
+  googleReviewUrl: z.string().trim().max(320).optional(),
+  mapsUrl: z.string().trim().max(320).optional(),
   phone: z.string().trim().max(40).optional(),
-  paymentMethods: z.array(PaymentInputSchema).max(10).optional(),
+  paymentMethods: z.array(PaymentInputSchema).max(12).optional(),
 });
 
 export async function PATCH(req: Request) {
@@ -57,14 +61,22 @@ export async function PATCH(req: Request) {
     .set({
       name: d.name ?? venue.name,
       tagline: d.tagline ?? venue.tagline,
-      coverUrl: d.coverUrl !== undefined ? sanitizeUrl(d.coverUrl) : venue.coverUrl,
-      logoUrl: d.logoUrl !== undefined ? sanitizeUrl(d.logoUrl) : venue.logoUrl,
+      coverUrl: d.coverUrl !== undefined ? sanitizeMediaUrl(d.coverUrl) : venue.coverUrl,
+      logoUrl: d.logoUrl !== undefined ? sanitizeMediaUrl(d.logoUrl) : venue.logoUrl,
       accentColor: d.accentColor ?? venue.accentColor,
       wifiSsid: d.wifiSsid ?? venue.wifiSsid,
       wifiPassword: d.wifiPassword ?? venue.wifiPassword,
       instagramUrl:
         d.instagramUrl !== undefined ? sanitizeUrl(d.instagramUrl) : venue.instagramUrl,
       tiktokUrl: d.tiktokUrl !== undefined ? sanitizeUrl(d.tiktokUrl) : venue.tiktokUrl,
+      facebookUrl:
+        d.facebookUrl !== undefined ? sanitizeUrl(d.facebookUrl) : venue.facebookUrl,
+      websiteUrl:
+        d.websiteUrl !== undefined ? sanitizeUrl(d.websiteUrl) : venue.websiteUrl,
+      googleReviewUrl:
+        d.googleReviewUrl !== undefined
+          ? sanitizeUrl(d.googleReviewUrl)
+          : venue.googleReviewUrl,
       mapsUrl: d.mapsUrl !== undefined ? sanitizeUrl(d.mapsUrl) : venue.mapsUrl,
       phone: d.phone ?? venue.phone,
       updatedAt: Date.now(),
@@ -82,11 +94,12 @@ export async function PATCH(req: Request) {
         label: p.label,
         accountName: p.accountName,
         accountNumber: p.accountNumber,
-        qrImageUrl: sanitizeUrl(p.qrImageUrl ?? ''),
+        qrImageUrl: sanitizeMediaUrl(p.qrImageUrl ?? ''),
         sortOrder: i,
       });
     }
   }
 
+  revalidateVenueCache(venue.slug);
   return NextResponse.json({ ok: true });
 }

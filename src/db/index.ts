@@ -53,6 +53,9 @@ CREATE TABLE IF NOT EXISTS venues (
   wifi_password TEXT NOT NULL DEFAULT '',
   instagram_url TEXT NOT NULL DEFAULT '',
   tiktok_url TEXT NOT NULL DEFAULT '',
+  facebook_url TEXT NOT NULL DEFAULT '',
+  website_url TEXT NOT NULL DEFAULT '',
+  google_review_url TEXT NOT NULL DEFAULT '',
   maps_url TEXT NOT NULL DEFAULT '',
   phone TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
@@ -74,6 +77,8 @@ CREATE TABLE IF NOT EXISTS menu_items (
   category_id TEXT NOT NULL REFERENCES menu_categories(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
+  ingredients TEXT NOT NULL DEFAULT '',
+  fasting INTEGER NOT NULL DEFAULT 0,
   price_etb INTEGER NOT NULL,
   image_url TEXT NOT NULL DEFAULT '',
   available INTEGER NOT NULL DEFAULT 1,
@@ -151,6 +156,8 @@ export function ensureDbReady(): Promise<void> {
     initPromise = (async () => {
       if (dbUrl.startsWith('file:')) {
         await client.execute('PRAGMA journal_mode = WAL;');
+        await client.execute('PRAGMA synchronous = NORMAL;');
+        await client.execute('PRAGMA busy_timeout = 5000;');
         await client.execute('PRAGMA foreign_keys = ON;');
       }
       const statements = SCHEMA_SQL.split(';')
@@ -158,6 +165,20 @@ export function ensureDbReady(): Promise<void> {
         .filter(Boolean);
       for (const stmt of statements) {
         await client.execute(stmt);
+      }
+      // Idempotent column migrations for existing databases
+      for (const col of [
+        `ALTER TABLE venues ADD COLUMN facebook_url TEXT NOT NULL DEFAULT ''`,
+        `ALTER TABLE venues ADD COLUMN website_url TEXT NOT NULL DEFAULT ''`,
+        `ALTER TABLE venues ADD COLUMN google_review_url TEXT NOT NULL DEFAULT ''`,
+        `ALTER TABLE menu_items ADD COLUMN ingredients TEXT NOT NULL DEFAULT ''`,
+        `ALTER TABLE menu_items ADD COLUMN fasting INTEGER NOT NULL DEFAULT 0`,
+      ]) {
+        try {
+          await client.execute(col);
+        } catch {
+          // Column already exists
+        }
       }
       const { seedDemoVenueIfEmpty } = await import('./seed');
       await seedDemoVenueIfEmpty();

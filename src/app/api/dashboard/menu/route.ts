@@ -4,7 +4,9 @@ import { and, eq } from 'drizzle-orm';
 import { db, ensureDbReady } from '@/db';
 import { menuCategories, menuItems } from '@/db/schema';
 import { getSessionUser, getPrimaryVenueForUser } from '@/lib/auth';
-import { sanitizeUrl } from '@/lib/security';
+import { sanitizeMediaUrl } from '@/lib/security';
+import { toTitleCase } from '@/lib/ethiopia';
+import { revalidateVenueCache } from '@/lib/venue-cache';
 import { newId } from '@/db/seed';
 
 const CreateCategorySchema = z.object({
@@ -14,11 +16,14 @@ const CreateCategorySchema = z.object({
 
 const CreateItemSchema = z.object({
   kind: z.literal('item'),
-  categoryId: z.string().min(1),
+  categoryId: z.string().optional(),
+  customCategoryName: z.string().trim().max(60).optional(),
   name: z.string().trim().min(1).max(80),
   description: z.string().trim().max(260).optional().default(''),
+  ingredients: z.string().trim().max(300).optional().default(''),
+  fasting: z.boolean().optional().default(false),
   priceEtb: z.number().int().min(1).max(500_000),
-  imageUrl: z.string().trim().max(500).optional().default(''),
+  imageUrl: z.string().trim().max(450_000).optional().default(''),
   popular: z.boolean().optional().default(false),
 });
 
@@ -26,8 +31,10 @@ const UpdateItemSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(1).max(80).optional(),
   description: z.string().trim().max(260).optional(),
+  ingredients: z.string().trim().max(300).optional(),
+  fasting: z.boolean().optional(),
   priceEtb: z.number().int().min(1).max(500_000).optional(),
-  imageUrl: z.string().trim().max(500).optional(),
+  imageUrl: z.string().trim().max(450_000).optional(),
   available: z.boolean().optional(),
   popular: z.boolean().optional(),
   categoryId: z.string().min(1).optional(),
@@ -43,15 +50,19 @@ export async function POST(req: Request) {
   const body = await req.json();
   if (body?.kind === 'category') {
     const parsed = CreateCategorySchema.safeParse(body);
-    if (!parsed.success) return NextResponse.json({ error: 'Invalid category name' }, { status: 400 });
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'Invalid category name' }, { status: 400 });
+    }
+    const formattedName = toTitleCase(parsed.data.name);
     const id = newId('cat');
     await db.insert(menuCategories).values({
       id,
       venueId: venue.id,
-      name: parsed.data.name,
+      name: formattedName,
       sortOrder: 99,
     });
-    return NextResponse.json({ ok: true, id });
+    revalidateVenueCache(venue.slug);
+    return NextResponse.json({ ok: true, id, name: formattedName });
   }
 
   const parsed = CreateItemSchema.safeParse(body);
@@ -62,11 +73,42 @@ export async function POST(req: Request) {
     );
   }
 
+  let resolvedCategoryId = parsed.data.categoryId ?? '';
+
+  // Allow creating or matching a custom category inline when adding a menu item
+  if (parsed.data.customCategoryName && parsed.data.customCategoryName.trim()) {
+    const customName = toTitleCase(parsed.data.customCategoryName);
+    const existingCats = await db
+      .select()
+      .from(menuCategories)
+      .where(eq(menuCategories.venueId, venue.id));
+    const match = existingCats.find(
+      (c) => c.name.toLowerCase() === customName.toLowerCase()
+    );
+    if (match) {
+      resolvedCategoryId = match.id;
+    } else {
+      resolvedCategoryId = newId('cat');
+      await db.insert(menuCategories).values({
+        id: resolvedCategoryId,
+        venueId: venue.id,
+        name: customName,
+        sortOrder: existingCats.length,
+      });
+    }
+  }
+
+  if (!resolvedCategoryId) {
+    return NextResponse.json({ error: 'Please select or enter a category' }, { status: 400 });
+  }
+
   // Verify category belongs to this venue
   const cat = await db
     .select({ id: menuCategories.id })
     .from(menuCategories)
-    .where(and(eq(menuCategories.id, parsed.data.categoryId), eq(menuCategories.venueId, venue.id)))
+    .where(
+      and(eq(menuCategories.id, resolvedCategoryId), eq(menuCategories.venueId, venue.id))
+    )
     .limit(1);
   if (cat.length === 0) return NextResponse.json({ error: 'Category not found' }, { status: 404 });
 
@@ -74,17 +116,20 @@ export async function POST(req: Request) {
   await db.insert(menuItems).values({
     id,
     venueId: venue.id,
-    categoryId: parsed.data.categoryId,
-    name: parsed.data.name,
+    categoryId: resolvedCategoryId,
+    name: toTitleCase(parsed.data.name),
     description: parsed.data.description,
+    ingredients: parsed.data.ingredients,
+    fasting: parsed.data.fasting ? 1 : 0,
     priceEtb: parsed.data.priceEtb,
-    imageUrl: sanitizeUrl(parsed.data.imageUrl),
+    imageUrl: sanitizeMediaUrl(parsed.data.imageUrl),
     available: 1,
     popular: parsed.data.popular ? 1 : 0,
     sortOrder: 99,
   });
 
-  return NextResponse.json({ ok: true, id });
+  revalidateVenueCache(venue.slug);
+  return NextResponse.json({ ok: true, id, categoryId: resolvedCategoryId });
 }
 
 export async function PATCH(req: Request) {
@@ -109,11 +154,16 @@ export async function PATCH(req: Request) {
   await db
     .update(menuItems)
     .set({
-      name: parsed.data.name ?? cur.name,
+      name: parsed.data.name ? toTitleCase(parsed.data.name) : cur.name,
       description: parsed.data.description ?? cur.description,
+      ingredients: parsed.data.ingredients ?? cur.ingredients,
+      fasting:
+        parsed.data.fasting !== undefined ? (parsed.data.fasting ? 1 : 0) : cur.fasting,
       priceEtb: parsed.data.priceEtb ?? cur.priceEtb,
       imageUrl:
-        parsed.data.imageUrl !== undefined ? sanitizeUrl(parsed.data.imageUrl) : cur.imageUrl,
+        parsed.data.imageUrl !== undefined
+          ? sanitizeMediaUrl(parsed.data.imageUrl)
+          : cur.imageUrl,
       available:
         parsed.data.available !== undefined ? (parsed.data.available ? 1 : 0) : cur.available,
       popular: parsed.data.popular !== undefined ? (parsed.data.popular ? 1 : 0) : cur.popular,
@@ -121,6 +171,7 @@ export async function PATCH(req: Request) {
     })
     .where(and(eq(menuItems.id, cur.id), eq(menuItems.venueId, venue.id)));
 
+  revalidateVenueCache(venue.slug);
   return NextResponse.json({ ok: true });
 }
 
@@ -146,5 +197,6 @@ export async function DELETE(req: Request) {
       .where(and(eq(menuItems.id, id), eq(menuItems.venueId, venue.id)));
   }
 
+  revalidateVenueCache(venue.slug);
   return NextResponse.json({ ok: true });
 }

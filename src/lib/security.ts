@@ -2,6 +2,12 @@ const buckets = new Map<string, { count: number; resetAt: number }>();
 
 export function checkRateLimit(key: string, limit: number, windowMs: number): boolean {
   const now = Date.now();
+  // Periodic eviction to prevent unbounded memory growth under high traffic
+  if (buckets.size > 10_000) {
+    for (const [k, v] of buckets) {
+      if (v.resetAt <= now) buckets.delete(k);
+    }
+  }
   const entry = buckets.get(key);
   if (!entry || entry.resetAt <= now) {
     buckets.set(key, { count: 1, resetAt: now + windowMs });
@@ -24,6 +30,25 @@ export function sanitizeUrl(raw: string): string {
   } catch {
     return '';
   }
+}
+
+/**
+ * Allows safe http(s) URLs OR compressed raster image data URIs (webp/jpeg/png)
+ * produced by client-side upload compression. Rejects SVG/HTML/JS data URIs.
+ */
+export function sanitizeMediaUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('data:image/')) {
+    if (
+      /^data:image\/(webp|jpeg|jpg|png);base64,[A-Za-z0-9+/=]+$/.test(trimmed) &&
+      trimmed.length <= 450_000
+    ) {
+      return trimmed;
+    }
+    return '';
+  }
+  return sanitizeUrl(trimmed);
 }
 
 export function slugify(raw: string): string {

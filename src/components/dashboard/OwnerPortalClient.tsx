@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
 import QRCode from 'qrcode';
@@ -8,34 +8,65 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import {
   Add01Icon,
   ArrowUpRight01Icon,
+  Cancel01Icon,
+  ChartHistogramIcon,
   CheckmarkCircle02Icon,
   Coffee01Icon,
   Copy01Icon,
   CreditCardIcon,
   Delete02Icon,
   Download01Icon,
+  Edit02Icon,
+  Globe02Icon,
+  InboxIcon,
   Logout02Icon,
-  Message01Icon,
   QrCodeIcon,
   RefreshIcon,
+  Search01Icon,
+  Settings02Icon,
   StarIcon,
-  Wifi01Icon,
+  Wifi02Icon,
 } from '@hugeicons/core-free-icons';
 import { PikoMark } from '@/components/PikoMark';
+import { BankLogo, SocialBrandIcon } from '@/components/BrandIcons';
 import { PikoStackedBars, type DailyScanPoint } from './PikoStackedBars';
 import { PikoDropdown } from './PikoDropdown';
 import { PeakHoursHeatmap } from './PeakHoursHeatmap';
+import { PikoSelect } from './PikoSelect';
+import { ImageUploadField } from './ImageUploadField';
+import {
+  ETHIOPIAN_BANKS,
+  SOCIAL_PLATFORMS,
+  getBankMeta,
+  toTitleCase,
+  type SocialPlatform,
+} from '@/lib/ethiopia';
 
-type Tab = 'overview' | 'menu' | 'page' | 'tags' | 'inbox';
+type Tab = 'overview' | 'menu' | 'venue' | 'inbox';
 type Range = 'today' | '7d' | '14d' | '30d';
+type InboxStatusFilter = 'all' | 'unread' | 'resolved';
+type InboxRatingFilter = 'all' | 'low' | 'high';
 
-const TAB_SPRING = { type: 'spring' as const, stiffness: 420, damping: 34 };
+const TAB_SPRING = { type: 'spring' as const, stiffness: 460, damping: 36 };
 
 const RANGE_OPTIONS = [
   { value: 'today', label: 'Today' },
   { value: '7d', label: 'Last 7 days' },
   { value: '14d', label: 'Last 14 days' },
   { value: '30d', label: 'Last 30 days' },
+] as const;
+
+const ACCENT_SWATCHES = [
+  { hex: '#4A1D0B', name: 'Espresso' },
+  { hex: '#1D1D1F', name: 'Graphite' },
+  { hex: '#FF0800', name: 'Piko Red' },
+  { hex: '#6B211C', name: 'Burgundy' },
+  { hex: '#C2410C', name: 'Terracotta' },
+  { hex: '#1B4332', name: 'Forest' },
+  { hex: '#1E3A5F', name: 'Navy' },
+  { hex: '#92400E', name: 'Amber' },
+  { hex: '#581C87', name: 'Plum' },
+  { hex: '#334155', name: 'Slate' },
 ] as const;
 
 interface DashboardPayload {
@@ -52,6 +83,9 @@ interface DashboardPayload {
     wifiPassword: string;
     instagramUrl: string;
     tiktokUrl: string;
+    facebookUrl?: string;
+    websiteUrl?: string;
+    googleReviewUrl?: string;
     mapsUrl: string;
     phone: string;
   };
@@ -61,6 +95,8 @@ interface DashboardPayload {
     categoryId: string;
     name: string;
     description: string;
+    ingredients?: string;
+    fasting?: number;
     priceEtb: number;
     imageUrl: string;
     available: number;
@@ -68,7 +104,7 @@ interface DashboardPayload {
   }>;
   paymentMethods: Array<{
     id: string;
-    provider: 'telebirr' | 'cbe' | 'boa' | 'dashen' | 'awash' | 'other';
+    provider: string;
     label: string;
     accountName: string;
     accountNumber: string;
@@ -88,18 +124,6 @@ interface DashboardPayload {
     message: string;
     guestContact: string;
     resolved: number;
-    createdAt: number;
-  }>;
-  orders: Array<{
-    id: string;
-    edgeStickersQty: number;
-    woodenStandsQty: number;
-    plan: string;
-    totalEtb: number;
-    deliveryAddress: string;
-    contactPhone: string;
-    paymentRef: string;
-    status: string;
     createdAt: number;
   }>;
   analytics: {
@@ -123,6 +147,11 @@ interface DashboardPayload {
   };
 }
 
+interface SocialRow {
+  platform: SocialPlatform;
+  url: string;
+}
+
 function DeltaPill({ current, previous }: { current: number; previous: number }) {
   if (!previous || previous <= 0) return null;
   const pct = Math.round(((current - previous) / previous) * 100);
@@ -130,12 +159,12 @@ function DeltaPill({ current, previous }: { current: number; previous: number })
   const down = pct < 0;
   return (
     <span
-      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium tnum ${
+      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11.5px] font-medium tnum ${
         up
-          ? 'bg-emerald-50 text-emerald-700'
+          ? 'bg-[#EBF9EF] text-[#248A3D]'
           : down
-          ? 'bg-rose-50 text-rose-700'
-          : 'bg-zinc-100 text-zinc-600'
+          ? 'bg-[#F5F5F7] text-[#6E6E73]'
+          : 'bg-[#F5F5F7] text-[#86868B]'
       }`}
     >
       {up ? '+' : ''}
@@ -144,50 +173,102 @@ function DeltaPill({ current, previous }: { current: number; previous: number })
   );
 }
 
+function formatRelativeTime(ts: number): string {
+  const diffMs = Math.max(0, Date.now() - ts);
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
 export function OwnerPortalClient() {
   const [tab, setTab] = useState<Tab>('overview');
   const [range, setRange] = useState<Range>('14d');
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+  const [headerVisible, setHeaderVisible] = useState(true);
+  const lastScrollY = useRef(0);
 
-  // Menu form states
-  const [newCatName, setNewCatName] = useState('');
+  useEffect(() => {
+    const onScroll = () => {
+      const y = window.scrollY;
+      const delta = y - lastScrollY.current;
+      if (y < 48) {
+        setHeaderVisible(true);
+      } else if (delta > 10) {
+        setHeaderVisible(false);
+      } else if (delta < -10) {
+        setHeaderVisible(true);
+      }
+      lastScrollY.current = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  // Menu states
+  const [menuCatFilter, setMenuCatFilter] = useState<string>('all');
+  const [showAddItem, setShowAddItem] = useState(false);
+  const [useCustomCat, setUseCustomCat] = useState(false);
   const [newItem, setNewItem] = useState({
     categoryId: '',
+    customCategoryName: '',
     name: '',
     description: '',
-    priceEtb: '180',
+    ingredients: '',
+    fasting: false,
+    priceEtb: '',
     imageUrl: '',
   });
   const [editingPrices, setEditingPrices] = useState<Record<string, string>>({});
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState({
+    name: '',
+    categoryId: '',
+    priceEtb: '',
+    description: '',
+    ingredients: '',
+    fasting: false,
+    imageUrl: '',
+  });
+  const [savingItem, setSavingItem] = useState(false);
 
-  // Venue + Pay form state
+  // Venue + Pay + Socials state
   const [venueForm, setVenueForm] = useState<DashboardPayload['venue'] | null>(null);
   const [payForm, setPayForm] = useState<DashboardPayload['paymentMethods']>([]);
+  const [socialRows, setSocialRows] = useState<SocialRow[]>([]);
   const [savingVenue, setSavingVenue] = useState(false);
 
-  // Tag form & QR modal state
+  // Tags & QR state (tucked cleanly inside Venue tab)
   const [newTagLabel, setNewTagLabel] = useState('');
-  const [newTagType, setNewTagType] = useState<'edge_sticker' | 'wooden_stand'>('edge_sticker');
   const [qrModal, setQrModal] = useState<{ label: string; url: string; dataUrl: string } | null>(
     null
   );
 
-  // Order form state
-  const [orderForm, setOrderForm] = useState({
-    edgeStickersQty: 15,
-    woodenStandsQty: 1,
-    plan: 'starter_6m' as 'starter_6m' | 'annual_12m',
-    deliveryAddress: '',
-    contactPhone: '',
-    paymentRef: '',
-  });
-  const [placingOrder, setPlacingOrder] = useState(false);
+  // Inbox filter states
+  const [inboxStatus, setInboxStatus] = useState<InboxStatusFilter>('all');
+  const [inboxRating, setInboxRating] = useState<InboxRatingFilter>('all');
+  const [inboxQuery, setInboxQuery] = useState('');
 
   const flash = useCallback((msg: string) => {
     setToast(msg);
     setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2400);
+  }, []);
+
+  const hydrateVenueForms = useCallback((v: DashboardPayload['venue'], payments: DashboardPayload['paymentMethods']) => {
+    setVenueForm(v);
+    setPayForm(payments);
+    const rows: SocialRow[] = [];
+    if (v.instagramUrl) rows.push({ platform: 'instagram', url: v.instagramUrl });
+    if (v.tiktokUrl) rows.push({ platform: 'tiktok', url: v.tiktokUrl });
+    if (v.facebookUrl) rows.push({ platform: 'facebook', url: v.facebookUrl });
+    if (v.websiteUrl) rows.push({ platform: 'website', url: v.websiteUrl });
+    setSocialRows(rows);
   }, []);
 
   const load = useCallback(
@@ -201,16 +282,17 @@ export function OwnerPortalClient() {
         }
         const json: DashboardPayload = await res.json();
         setData(json);
-        setVenueForm(json.venue);
-        setPayForm(json.paymentMethods);
-        if (json.categories[0] && !newItem.categoryId) {
-          setNewItem((prev) => ({ ...prev, categoryId: json.categories[0].id }));
+        hydrateVenueForms(json.venue, json.paymentMethods);
+        if (json.categories[0]) {
+          setNewItem((prev) =>
+            prev.categoryId ? prev : { ...prev, categoryId: json.categories[0].id }
+          );
         }
       } finally {
         setLoading(false);
       }
     },
-    [newItem.categoryId]
+    [hydrateVenueForms]
   );
 
   useEffect(() => {
@@ -223,50 +305,74 @@ export function OwnerPortalClient() {
   };
 
   // Menu actions
-  const addCategory = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newCatName.trim()) return;
-    const res = await fetch('/api/dashboard/menu', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind: 'category', name: newCatName.trim() }),
-    });
-    if (res.ok) {
-      setNewCatName('');
-      flash('Category added');
-      load(range);
-    }
-  };
-
   const addItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    const catId = newItem.categoryId || data?.categories[0]?.id;
-    if (!catId || !newItem.name.trim()) return;
+    const formattedName = toTitleCase(newItem.name);
+    if (!formattedName) return;
     const price = Number.parseInt(newItem.priceEtb, 10);
-    if (!Number.isFinite(price) || price <= 0) return;
+    if (!Number.isFinite(price) || price <= 0) {
+      flash('Enter a valid price in ETB');
+      return;
+    }
+
+    const customCat = useCustomCat ? toTitleCase(newItem.customCategoryName) : '';
+    const catId = !useCustomCat ? newItem.categoryId || data?.categories[0]?.id || '' : '';
+
+    if (!customCat && !catId) {
+      flash('Choose or enter a category');
+      return;
+    }
 
     const res = await fetch('/api/dashboard/menu', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         kind: 'item',
-        categoryId: catId,
-        name: newItem.name.trim(),
+        categoryId: catId || undefined,
+        customCategoryName: customCat || undefined,
+        name: formattedName,
         description: newItem.description.trim(),
+        ingredients: newItem.ingredients.trim(),
+        fasting: newItem.fasting,
         priceEtb: price,
-        imageUrl: newItem.imageUrl.trim(),
+        imageUrl: newItem.imageUrl,
       }),
     });
+
     if (res.ok) {
-      setNewItem((p) => ({ ...p, name: '', description: '', imageUrl: '' }));
+      setNewItem((p) => ({
+        ...p,
+        name: '',
+        description: '',
+        ingredients: '',
+        fasting: false,
+        priceEtb: '',
+        imageUrl: '',
+        customCategoryName: '',
+      }));
+      setUseCustomCat(false);
+      setShowAddItem(false);
       flash('Menu item live across all tables');
       load(range);
+    } else {
+      const j = await res.json().catch(() => ({}));
+      flash(j.error ?? 'Could not add item');
     }
   };
 
   const updateItem = async (
     id: string,
-    patch: { priceEtb?: number; available?: boolean; popular?: boolean }
+    patch: {
+      name?: string;
+      categoryId?: string;
+      description?: string;
+      ingredients?: string;
+      fasting?: boolean;
+      imageUrl?: string;
+      priceEtb?: number;
+      available?: boolean;
+      popular?: boolean;
+    }
   ) => {
     const res = await fetch('/api/dashboard/menu', {
       method: 'PATCH',
@@ -276,6 +382,46 @@ export function OwnerPortalClient() {
     if (res.ok) {
       flash('Updated live');
       load(range);
+      return true;
+    }
+    return false;
+  };
+
+  const startEditItem = (item: DashboardPayload['items'][number]) => {
+    setEditingItemId(item.id);
+    setEditDraft({
+      name: item.name,
+      categoryId: item.categoryId,
+      priceEtb: String(item.priceEtb),
+      description: item.description ?? '',
+      ingredients: item.ingredients ?? '',
+      fasting: Boolean(item.fasting),
+      imageUrl: item.imageUrl ?? '',
+    });
+  };
+
+  const saveEditItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItemId) return;
+    const price = Number.parseInt(editDraft.priceEtb, 10);
+    if (!editDraft.name.trim() || !Number.isFinite(price) || price <= 0) {
+      flash('Enter a valid name and price');
+      return;
+    }
+    setSavingItem(true);
+    try {
+      const ok = await updateItem(editingItemId, {
+        name: toTitleCase(editDraft.name),
+        categoryId: editDraft.categoryId,
+        priceEtb: price,
+        description: editDraft.description.trim(),
+        ingredients: editDraft.ingredients.trim(),
+        fasting: editDraft.fasting,
+        imageUrl: editDraft.imageUrl,
+      });
+      if (ok) setEditingItemId(null);
+    } finally {
+      setSavingItem(false);
     }
   };
 
@@ -295,6 +441,18 @@ export function OwnerPortalClient() {
     if (!venueForm) return;
     setSavingVenue(true);
     try {
+      const socialMap: Record<SocialPlatform, string> = {
+        instagram: '',
+        tiktok: '',
+        facebook: '',
+        website: '',
+      };
+      for (const row of socialRows) {
+        if (row.url.trim()) {
+          socialMap[row.platform] = row.url.trim();
+        }
+      }
+
       const res = await fetch('/api/dashboard/venue', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -306,15 +464,18 @@ export function OwnerPortalClient() {
           accentColor: venueForm.accentColor,
           wifiSsid: venueForm.wifiSsid,
           wifiPassword: venueForm.wifiPassword,
-          instagramUrl: venueForm.instagramUrl,
-          tiktokUrl: venueForm.tiktokUrl,
-          mapsUrl: venueForm.mapsUrl,
+          instagramUrl: socialMap.instagram,
+          tiktokUrl: socialMap.tiktok,
+          facebookUrl: socialMap.facebook,
+          websiteUrl: socialMap.website,
+          googleReviewUrl: venueForm.googleReviewUrl ?? '',
+          mapsUrl: venueForm.mapsUrl ?? '',
           phone: venueForm.phone,
           paymentMethods: payForm,
         }),
       });
       if (res.ok) {
-        flash('Saved & live on all table tags');
+        flash('Saved & live on all tables');
         load(range);
       } else {
         const j = await res.json();
@@ -325,18 +486,19 @@ export function OwnerPortalClient() {
     }
   };
 
-  // Tags
+  // Table tags
   const createTag = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTagLabel.trim()) return;
+    const formatted = toTitleCase(newTagLabel);
+    if (!formatted) return;
     const res = await fetch('/api/dashboard/tags', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ label: newTagLabel.trim(), tagType: newTagType }),
+      body: JSON.stringify({ label: formatted, tagType: 'edge_sticker' }),
     });
     if (res.ok) {
       setNewTagLabel('');
-      flash('Dynamic table tag created');
+      flash('Table tag created');
       load(range);
     }
   };
@@ -359,42 +521,68 @@ export function OwnerPortalClient() {
       body: JSON.stringify({ id, resolved }),
     });
     if (res.ok) {
-      flash(resolved ? 'Marked resolved' : 'Reopened');
+      flash(resolved ? 'Marked resolved' : 'Moved to unread');
       load(range);
     }
   };
 
-  const submitOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPlacingOrder(true);
-    try {
-      const res = await fetch('/api/dashboard/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(orderForm),
-      });
-      if (res.ok) {
-        setOrderForm((p) => ({ ...p, paymentRef: '' }));
-        flash('Tag package order placed');
-        load(range);
-      } else {
-        const j = await res.json();
-        flash(j.error ?? 'Check order details');
-      }
-    } finally {
-      setPlacingOrder(false);
-    }
+  const markAllResolved = async () => {
+    if (!data) return;
+    const unread = data.suggestions.filter((s) => !s.resolved);
+    if (unread.length === 0) return;
+    await Promise.all(
+      unread.map((s) =>
+        fetch('/api/suggestions', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: s.id, resolved: true }),
+        })
+      )
+    );
+    flash('All messages resolved');
+    load(range);
   };
 
-  const orderTotalEtb =
-    orderForm.edgeStickersQty * 350 +
-    orderForm.woodenStandsQty * 1800 +
-    (orderForm.plan === 'annual_12m' ? 6000 : 3500);
+  const bankSelectOptions = useMemo(
+    () =>
+      ETHIOPIAN_BANKS.map((b) => ({
+        value: b.value,
+        label: b.label,
+        badge: b.popular ? 'Popular' : undefined,
+        icon: <BankLogo provider={b.value} size={24} />,
+      })),
+    []
+  );
+
+  const filteredMenuItems = useMemo(() => {
+    if (!data) return [];
+    if (menuCatFilter === 'all') return data.items;
+    return data.items.filter((i) => i.categoryId === menuCatFilter);
+  }, [data, menuCatFilter]);
+
+  const filteredSuggestions = useMemo(() => {
+    if (!data) return [];
+    const q = inboxQuery.trim().toLowerCase();
+    return data.suggestions.filter((s) => {
+      if (inboxStatus === 'unread' && s.resolved) return false;
+      if (inboxStatus === 'resolved' && !s.resolved) return false;
+      if (inboxRating === 'low' && s.rating > 3) return false;
+      if (inboxRating === 'high' && s.rating < 4) return false;
+      if (
+        q &&
+        !s.message.toLowerCase().includes(q) &&
+        !s.guestContact.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [data, inboxStatus, inboxRating, inboxQuery]);
 
   if (loading && !data) {
     return (
-      <div className="min-h-[100dvh] bg-white flex items-center justify-center text-[14px] text-[#6E6E73]">
-        Loading Piko workspace...
+      <div className="min-h-[100svh] bg-[#FAFAFA] flex items-center justify-center text-[14px] text-[#595959]">
+        Loading workspace...
       </div>
     );
   }
@@ -404,96 +592,126 @@ export function OwnerPortalClient() {
   const unresolvedCount = data.suggestions.filter((s) => !s.resolved).length;
   const maxItemClicks = Math.max(1, ...data.analytics.topItems.map((i) => i.clicks));
 
+  const navTabs: ReadonlyArray<{
+    id: Tab;
+    label: string;
+    icon: typeof ChartHistogramIcon;
+    badge?: number;
+  }> = [
+    { id: 'overview', label: 'Overview', icon: ChartHistogramIcon },
+    { id: 'menu', label: 'Menu', icon: Coffee01Icon },
+    { id: 'venue', label: 'Venue', icon: Settings02Icon },
+    { id: 'inbox', label: 'Inbox', icon: InboxIcon, badge: unresolvedCount },
+  ];
+
+  const usedSocials = new Set(socialRows.map((r) => r.platform));
+  const availableSocials = SOCIAL_PLATFORMS.filter((p) => !usedSocials.has(p.value));
+
   return (
-    <div className="piko-dash min-h-[100dvh] bg-white text-[#111111] pb-20">
-      {/* Subtle floating toast */}
+    <div className="piko-dash min-h-[100svh] overflow-x-clip bg-[#F5F5F7] text-[#1D1D1F] pb-28 sm:pb-16">
+      {/* Floating feedback toast */}
       {toast && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-[#111111] text-white text-[13px] font-medium shadow-lg flex items-center gap-2">
-          <HugeiconsIcon icon={CheckmarkCircle02Icon} size={15} className="text-rose-400" />
+        <div
+          role="status"
+          className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-[#1D1D1F] text-white text-[13px] font-medium shadow-lg flex items-center gap-2 whitespace-nowrap"
+        >
+          <HugeiconsIcon icon={CheckmarkCircle02Icon} size={15} className="text-[#34C759]" />
           {toast}
         </div>
       )}
 
-      {/* Orbe-inspired clean top bar */}
-      <header className="max-w-[1120px] mx-auto px-5 pt-5 pb-7 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <Link href="/" className="piko-press">
-            <PikoMark size={28} />
-          </Link>
-          <span className="h-4 w-px bg-black/10" aria-hidden="true" />
-          <div className="min-w-0">
-            <p className="text-[14px] font-semibold text-[#111111] truncate">{data.venue.name}</p>
+      {/* Clean, Auto-Hide Top Bar (Hides on scroll down, reappears on scroll up) */}
+      <header
+        className={`sticky top-0 z-30 border-b border-black/[0.06] bg-white/90 backdrop-blur-xl transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${
+          headerVisible ? 'translate-y-0' : '-translate-y-full'
+        }`}
+      >
+        <div className="mx-auto flex h-16 max-w-[1040px] items-center justify-between gap-4 px-4 sm:px-6">
+          {/* Brand + Venue */}
+          <div className="flex items-center gap-3 min-w-0">
+            <Link href="/" className="piko-press shrink-0">
+              <PikoMark size={20} showWordmark={false} />
+            </Link>
+            <span className="h-4 w-px bg-black/10 shrink-0" aria-hidden="true" />
+            <span className="text-[14.5px] font-semibold tracking-[-0.02em] text-[#111111] truncate">
+              {data.venue.name}
+            </span>
           </div>
-        </div>
 
-        {/* Spring pill navigation (Orbe pattern) */}
-        <nav
-          className="order-3 sm:order-2 w-full sm:w-auto flex items-center gap-1 p-1 rounded-full bg-[#F5F5F7] overflow-x-auto"
-          aria-label="Portal sections"
-        >
-          {(
-            [
-              { id: 'overview', label: 'Overview' },
-              { id: 'menu', label: 'Menu' },
-              { id: 'page', label: 'Page & Pay' },
-              { id: 'tags', label: 'Tags & QR' },
-              {
-                id: 'inbox',
-                label: unresolvedCount > 0 ? `Inbox (${unresolvedCount})` : 'Inbox & Orders',
-              },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`relative px-3.5 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                tab === t.id ? 'text-[#111111]' : 'text-[#6E6E73] hover:text-[#111111]'
-              }`}
+          {/* Centered Desktop 4-Tab Pill Bar */}
+          <nav
+            aria-label="Dashboard sections"
+            className="hidden sm:flex items-center gap-1 rounded-full bg-[#F2F2F4] p-1"
+          >
+            {navTabs.map((t) => {
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTab(t.id)}
+                  className={`relative inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium transition-[color] duration-150 cursor-pointer ${
+                    active ? 'text-[#111111]' : 'text-[#595959] hover:text-[#111111]'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="dash-desktop-tab"
+                      className="absolute inset-0 rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.08)]"
+                      transition={TAB_SPRING}
+                    />
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <HugeiconsIcon icon={t.icon} size={14} strokeWidth={1.9} />
+                    <span>{t.label}</span>
+                    {t.badge && t.badge > 0 ? (
+                      <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FF0800] px-1 text-[10.5px] font-semibold text-white tnum">
+                        {t.badge}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right Actions */}
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href={`/v/${data.venue.slug}`}
+              target="_blank"
+              className="piko-press piko-pill-neutral inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium"
             >
-              {tab === t.id && (
-                <motion.span
-                  layoutId="piko-portal-tab"
-                  className="absolute inset-0 rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.08)]"
-                  transition={TAB_SPRING}
-                />
-              )}
-              <span className="relative z-10">{t.label}</span>
+              <span>Live page</span>
+              <HugeiconsIcon icon={ArrowUpRight01Icon} size={14} strokeWidth={2} />
+            </Link>
+            <button
+              type="button"
+              onClick={signOut}
+              aria-label="Sign out"
+              title="Sign out"
+              className="piko-press flex h-9 w-9 items-center justify-center rounded-full border border-black/[0.08] bg-white text-[#595959] hover:border-black/20 hover:text-[#111111] cursor-pointer"
+            >
+              <HugeiconsIcon icon={Logout02Icon} size={16} strokeWidth={1.9} />
             </button>
-          ))}
-        </nav>
-
-        <div className="order-2 sm:order-3 flex items-center gap-2">
-          <Link
-            href={`/v/${data.venue.slug}`}
-            target="_blank"
-            className="piko-press h-9 px-3.5 rounded-full bg-[#E11D48] text-white text-[13px] font-medium inline-flex items-center gap-1.5 hover:bg-[#BE123C]"
-          >
-            Live Page
-            <HugeiconsIcon icon={ArrowUpRight01Icon} size={15} strokeWidth={2} />
-          </Link>
-          <button
-            type="button"
-            onClick={signOut}
-            title="Sign out"
-            className="piko-press h-9 w-9 rounded-full border border-black/[0.09] flex items-center justify-center text-[#6E6E73] hover:text-[#111111] cursor-pointer"
-          >
-            <HugeiconsIcon icon={Logout02Icon} size={16} strokeWidth={1.8} />
-          </button>
+          </div>
         </div>
       </header>
 
-      <main className="max-w-[1120px] mx-auto px-5">
-        {/* ======================== TAB 1: OVERVIEW (ORBE STYLE) ======================== */}
+      {/* Main Content Container */}
+      <main className="mx-auto max-w-[1040px] px-4 sm:px-6 pt-6 sm:pt-8">
+        {/* =================================================================
+            1. OVERVIEW TAB
+           ================================================================= */}
         {tab === 'overview' && (
-          <div className="space-y-5">
+          <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[#111111]">
-                  Passive table analytics
+                <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-[-0.03em] text-[#111111]">
+                  Overview
                 </h1>
-                <p className="text-[13.5px] text-[#6E6E73] mt-0.5">
-                  Tracked automatically when guests tap or scan—zero effort from waiters.
+                <p className="text-[13.5px] text-[#595959] mt-0.5">
+                  Passive table activity in Addis Ababa time (EAT).
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -507,92 +725,69 @@ export function OwnerPortalClient() {
                   type="button"
                   onClick={() => load(range)}
                   aria-label="Refresh analytics"
-                  className="piko-press h-9 w-9 rounded-full border border-black/[0.1] flex items-center justify-center text-[#6E6E73] hover:text-[#111111] cursor-pointer"
+                  className="piko-press flex h-9 w-9 items-center justify-center rounded-full border border-black/[0.1] bg-white text-[#595959] hover:text-[#111111] cursor-pointer"
                 >
-                  <HugeiconsIcon icon={RefreshIcon} size={15} strokeWidth={1.8} />
+                  <HugeiconsIcon icon={RefreshIcon} size={15} strokeWidth={1.9} />
                 </button>
               </div>
             </div>
 
-            {/* 4 Clean KPI Cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-              <div className="piko-card">
-                <div className="flex items-center justify-between">
-                  <span className="text-[13px] text-[#6E6E73]">Table Taps &amp; Scans</span>
-                  <DeltaPill
-                    current={data.analytics.summary.scans}
-                    previous={data.analytics.previous.scans}
-                  />
+            {/* 4 Clean KPI Tiles */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              {[
+                {
+                  label: 'Table taps',
+                  value: data.analytics.summary.scans,
+                  prev: data.analytics.previous.scans,
+                  sub: `${data.analytics.summary.nfcScans} NFC · ${data.analytics.summary.qrScans} QR`,
+                },
+                {
+                  label: 'Pay bill copies',
+                  value: data.analytics.summary.payCopies,
+                  prev: data.analytics.previous.payCopies,
+                  sub: 'Telebirr & bank',
+                },
+                {
+                  label: 'Wi-Fi copies',
+                  value: data.analytics.summary.wifiCopies,
+                  prev: data.analytics.previous.wifiCopies,
+                  sub: 'One-tap connect',
+                },
+                {
+                  label: 'Menu clicks',
+                  value: data.analytics.summary.itemClicks,
+                  prev: data.analytics.previous.itemClicks,
+                  sub: `${data.items.filter((i) => i.available).length} active items`,
+                },
+              ].map((stat) => (
+                <div key={stat.label} className="piko-card">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-medium text-[#595959]">{stat.label}</span>
+                    <DeltaPill current={stat.value} previous={stat.prev} />
+                  </div>
+                  <p className="mt-2 text-[28px] font-semibold tracking-[-0.03em] text-[#111111] tnum leading-none">
+                    {stat.value.toLocaleString('en-US')}
+                  </p>
+                  <p className="mt-2 text-[12px] text-[#737373] tnum">{stat.sub}</p>
                 </div>
-                <p className="mt-2.5 text-[30px] font-semibold tracking-[-0.03em] tnum leading-none">
-                  {data.analytics.summary.scans.toLocaleString('en-US')}
-                </p>
-                <p className="mt-2 text-[12px] text-[#86868B] tnum">
-                  {data.analytics.summary.nfcScans} NFC · {data.analytics.summary.qrScans} QR
-                </p>
-              </div>
-
-              <div className="piko-card">
-                <div className="flex items-center justify-between">
-                  <span className="text-[13px] text-[#6E6E73]">Menu Item Clicks</span>
-                  <DeltaPill
-                    current={data.analytics.summary.itemClicks}
-                    previous={data.analytics.previous.itemClicks}
-                  />
-                </div>
-                <p className="mt-2.5 text-[30px] font-semibold tracking-[-0.03em] tnum leading-none">
-                  {data.analytics.summary.itemClicks.toLocaleString('en-US')}
-                </p>
-                <p className="mt-2 text-[12px] text-[#86868B]">Most-viewed dishes &amp; drinks</p>
-              </div>
-
-              <div className="piko-card">
-                <div className="flex items-center justify-between">
-                  <span className="text-[13px] text-[#6E6E73]">Pay Bill Copies</span>
-                  <DeltaPill
-                    current={data.analytics.summary.payCopies}
-                    previous={data.analytics.previous.payCopies}
-                  />
-                </div>
-                <p className="mt-2.5 text-[30px] font-semibold tracking-[-0.03em] tnum leading-none">
-                  {data.analytics.summary.payCopies.toLocaleString('en-US')}
-                </p>
-                <p className="mt-2 text-[12px] text-[#86868B]">Self-serve Telebirr &amp; bank</p>
-              </div>
-
-              <div className="piko-card">
-                <div className="flex items-center justify-between">
-                  <span className="text-[13px] text-[#6E6E73]">Wi-Fi Copies</span>
-                  <DeltaPill
-                    current={data.analytics.summary.wifiCopies}
-                    previous={data.analytics.previous.wifiCopies}
-                  />
-                </div>
-                <p className="mt-2.5 text-[30px] font-semibold tracking-[-0.03em] tnum leading-none">
-                  {data.analytics.summary.wifiCopies.toLocaleString('en-US')}
-                </p>
-                <p className="mt-2 text-[12px] text-[#86868B]">Passwords not shouted by staff</p>
-              </div>
+              ))}
             </div>
 
-            {/* Stacked Bars + Most-Clicked Menu Items */}
+            {/* Charts Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <div className="piko-card lg:col-span-7">
-                <PikoStackedBars
-                  dailyData={data.analytics.daily}
-                  bars={range === '30d' ? 21 : range === '7d' ? 7 : 14}
-                />
+              <div className="lg:col-span-7 piko-card">
+                <PikoStackedBars dailyData={data.analytics.daily} />
               </div>
 
-              <div className="piko-card lg:col-span-5">
-                <div className="flex items-baseline justify-between">
-                  <h2 className="text-[15px] font-semibold tracking-[-0.02em]">
-                    Most-clicked menu items
-                  </h2>
-                  <span className="text-[12px] text-[#6E6E73]">Clicks</span>
-                </div>
+              <div className="lg:col-span-5 piko-card">
+                <h2 className="text-[15px] font-semibold tracking-[-0.02em] text-[#111111]">
+                  Most viewed items
+                </h2>
+                <p className="text-[12.5px] text-[#595959] mt-0.5">
+                  Tracked automatically when guests tap dishes.
+                </p>
                 {data.analytics.topItems.length === 0 ? (
-                  <p className="mt-4 text-[13.5px] text-[#6E6E73]">
+                  <p className="mt-6 text-[13.5px] text-[#737373]">
                     Item clicks will appear here as guests browse your menu.
                   </p>
                 ) : (
@@ -601,18 +796,9 @@ export function OwnerPortalClient() {
                       <li key={it.id} className="piko-hbar">
                         <span
                           className="piko-hbar-fill"
-                          style={{
-                            width: `${Math.max(10, Math.round((it.clicks / maxItemClicks) * 100))}%`,
-                          }}
+                          style={{ width: `${Math.max(8, (it.clicks / maxItemClicks) * 100)}%` }}
                         />
-                        <span className="piko-hbar-label truncate">
-                          <HugeiconsIcon
-                            icon={Coffee01Icon}
-                            size={14}
-                            className="text-[#E11D48] shrink-0"
-                          />
-                          <span className="truncate">{it.name}</span>
-                        </span>
+                        <span className="piko-hbar-label truncate">{it.name}</span>
                         <span className="piko-hbar-value">{it.clicks}</span>
                       </li>
                     ))}
@@ -621,44 +807,86 @@ export function OwnerPortalClient() {
               </div>
             </div>
 
-            {/* EAT Peak Hours Heatmap */}
             <PeakHoursHeatmap cells={data.analytics.heatmap} />
           </div>
         )}
 
-        {/* ======================== TAB 2: LIVE MENU MANAGER ======================== */}
+        {/* =================================================================
+            2. MENU TAB (Flexible Categories + Auto Title Case + Image Upload)
+           ================================================================= */}
         {tab === 'menu' && (
           <div className="space-y-6">
-            <div>
-              <h1 className="text-[22px] font-semibold tracking-[-0.03em]">Live menu &amp; prices</h1>
-              <p className="text-[13.5px] text-[#6E6E73] mt-0.5">
-                Update any price or mark an item sold out—every table updates in under a second.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-[-0.03em] text-[#111111]">
+                  Menu
+                </h1>
+                <p className="text-[13.5px] text-[#595959] mt-0.5">
+                  Edit prices or mark items sold out—changes appear on every table immediately.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddItem((v) => !v)}
+                className="piko-press inline-flex h-10 items-center gap-1.5 rounded-full bg-[#111111] px-4 text-[13.5px] font-medium text-white hover:bg-[#262626] cursor-pointer"
+              >
+                <HugeiconsIcon
+                  icon={showAddItem ? Cancel01Icon : Add01Icon}
+                  size={15}
+                  strokeWidth={2}
+                />
+                <span>{showAddItem ? 'Close' : 'Add item'}</span>
+              </button>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              {/* Add Item & Category forms */}
-              <div className="lg:col-span-4 space-y-4">
-                <form onSubmit={addItem} className="piko-card space-y-3.5">
-                  <h2 className="text-[15px] font-semibold tracking-[-0.02em]">Add menu item</h2>
-                  <div>
-                    <label className="block text-[12px] font-medium text-[#6E6E73] mb-1">
+            {/* Add Menu Item Drawer/Card */}
+            {showAddItem && (
+              <form onSubmit={addItem} className="piko-card space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[15px] font-semibold text-[#111111]">New menu item</h2>
+                  <button
+                    type="button"
+                    onClick={() => setUseCustomCat((v) => !v)}
+                    className="text-[12.5px] font-medium text-[#595959] hover:text-[#111111] underline underline-offset-2 cursor-pointer"
+                  >
+                    {useCustomCat ? 'Choose existing category' : '+ Create custom category'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  <div className="space-y-1.5">
+                    <label className="block text-[13px] font-medium text-[#404040]">
                       Category
                     </label>
-                    <select
-                      value={newItem.categoryId || data.categories[0]?.id || ''}
-                      onChange={(e) => setNewItem((p) => ({ ...p, categoryId: e.target.value }))}
-                      className="w-full h-10 px-3 rounded-[11px] border border-black/[0.12] bg-white text-[13.5px]"
-                    >
-                      {data.categories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
+                    {useCustomCat || data.categories.length === 0 ? (
+                      <input
+                        type="text"
+                        required
+                        value={newItem.customCategoryName}
+                        onChange={(e) =>
+                          setNewItem((p) => ({ ...p, customCategoryName: e.target.value }))
+                        }
+                        onBlur={(e) =>
+                          setNewItem((p) => ({
+                            ...p,
+                            customCategoryName: toTitleCase(e.target.value),
+                          }))
+                        }
+                        placeholder="e.g. Iced Drinks, Breakfast"
+                        className="h-11 w-full rounded-xl border border-black/[0.1] bg-white px-3.5 text-[16px] sm:text-[14px] text-[#111111] placeholder:text-[#86868B] focus:border-[#111111] focus:outline-none"
+                      />
+                    ) : (
+                      <PikoSelect
+                        ariaLabel="Menu category"
+                        value={newItem.categoryId || data.categories[0]?.id || ''}
+                        options={data.categories.map((c) => ({ value: c.id, label: c.name }))}
+                        onChange={(val) => setNewItem((p) => ({ ...p, categoryId: val }))}
+                      />
+                    )}
                   </div>
-                  <div>
-                    <label className="block text-[12px] font-medium text-[#6E6E73] mb-1">
+
+                  <div className="space-y-1.5">
+                    <label className="block text-[13px] font-medium text-[#404040]">
                       Item name
                     </label>
                     <input
@@ -666,282 +894,622 @@ export function OwnerPortalClient() {
                       required
                       value={newItem.name}
                       onChange={(e) => setNewItem((p) => ({ ...p, name: e.target.value }))}
-                      placeholder="e.g. Iced Caramel Macchiato"
-                      className="w-full h-10 px-3 rounded-[11px] border border-black/[0.12] text-[13.5px]"
+                      onBlur={(e) =>
+                        setNewItem((p) => ({ ...p, name: toTitleCase(e.target.value) }))
+                      }
+                      placeholder="e.g. Iced Spanish Latte"
+                      className="h-11 w-full rounded-xl border border-black/[0.1] bg-white px-3.5 text-[16px] sm:text-[14px] text-[#111111] placeholder:text-[#86868B] focus:border-[#111111] focus:outline-none"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[12px] font-medium text-[#6E6E73] mb-1">
+
+                  <div className="space-y-1.5">
+                    <label className="block text-[13px] font-medium text-[#404040]">
                       Price (ETB)
                     </label>
                     <input
                       type="number"
-                      min={1}
+                      inputMode="numeric"
                       required
+                      min={1}
                       value={newItem.priceEtb}
                       onChange={(e) => setNewItem((p) => ({ ...p, priceEtb: e.target.value }))}
-                      className="w-full h-10 px-3 rounded-[11px] border border-black/[0.12] text-[13.5px] tnum"
+                      placeholder="240"
+                      className="tnum h-11 w-full rounded-xl border border-black/[0.1] bg-white px-3.5 text-[16px] sm:text-[14px] text-[#111111] placeholder:text-[#86868B] focus:border-[#111111] focus:outline-none"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[12px] font-medium text-[#6E6E73] mb-1">
-                      Short description
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="space-y-1.5">
+                    <label className="block text-[13px] font-medium text-[#404040]">
+                      Ingredients
+                    </label>
+                    <input
+                      type="text"
+                      value={newItem.ingredients}
+                      onChange={(e) => setNewItem((p) => ({ ...p, ingredients: e.target.value }))}
+                      placeholder="e.g. Double espresso, oat milk, cinnamon"
+                      className="h-11 w-full rounded-xl border border-black/[0.1] bg-white px-3.5 text-[16px] sm:text-[14px] text-[#111111] placeholder:text-[#86868B] focus:border-[#111111] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-[13px] font-medium text-[#404040]">
+                      Short description (optional)
                     </label>
                     <input
                       type="text"
                       value={newItem.description}
                       onChange={(e) => setNewItem((p) => ({ ...p, description: e.target.value }))}
-                      placeholder="Optional ingredients or notes"
-                      className="w-full h-10 px-3 rounded-[11px] border border-black/[0.12] text-[13.5px]"
+                      placeholder="Double espresso, condensed milk, ice"
+                      className="h-11 w-full rounded-xl border border-black/[0.1] bg-white px-3.5 text-[16px] sm:text-[14px] text-[#111111] placeholder:text-[#86868B] focus:border-[#111111] focus:outline-none"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[12px] font-medium text-[#6E6E73] mb-1">
-                      Photo URL (optional)
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-stretch">
+                  <ImageUploadField
+                    label="Dish photo (optional)"
+                    aspect="thumb"
+                    value={newItem.imageUrl}
+                    onChange={(url) => setNewItem((p) => ({ ...p, imageUrl: url }))}
+                    hint="Auto-compressed for fast table loading"
+                  />
+
+                  <div className="space-y-1.5 flex flex-col">
+                    <label className="block text-[13px] font-medium text-[#404040]">
+                      Dietary label
                     </label>
-                    <input
-                      type="url"
-                      value={newItem.imageUrl}
-                      onChange={(e) => setNewItem((p) => ({ ...p, imageUrl: e.target.value }))}
-                      placeholder="https://..."
-                      className="w-full h-10 px-3 rounded-[11px] border border-black/[0.12] text-[13.5px]"
-                    />
+                    <div className="flex-1 min-h-[78px] rounded-2xl border border-black/[0.08] bg-[#FAFAFA] px-4 py-3 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-[13.5px] font-medium text-[#1D1D1F]">
+                          Fasting (Tsom)
+                        </p>
+                        <p className="text-[12px] text-[#6E6E73] truncate">
+                          No dairy, eggs, butter, or meat.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={newItem.fasting}
+                        onClick={() => setNewItem((p) => ({ ...p, fasting: !p.fasting }))}
+                        className={`piko-press h-8 shrink-0 rounded-full px-3.5 text-[12.5px] font-medium cursor-pointer ${
+                          newItem.fasting
+                            ? 'bg-[#1D1D1F] text-white'
+                            : 'bg-white border border-black/[0.1] text-[#595959]'
+                        }`}
+                      >
+                        {newItem.fasting ? 'Fasting' : 'Non-fasting'}
+                      </button>
+                    </div>
                   </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddItem(false)}
+                    className="piko-press h-10 rounded-full border border-black/[0.1] bg-white px-5 text-[13.5px] font-medium text-[#404040] hover:text-[#111111] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
                   <button
                     type="submit"
-                    className="piko-press w-full h-10 rounded-[12px] bg-[#E11D48] text-white text-[13.5px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="piko-press h-10 rounded-full bg-[#111111] px-6 text-[13.5px] font-medium text-white hover:bg-[#262626] cursor-pointer"
                   >
-                    <HugeiconsIcon icon={Add01Icon} size={16} strokeWidth={2.2} />
-                    Add to Live Menu
+                    Publish item
                   </button>
-                </form>
+                </div>
+              </form>
+            )}
 
-                <form onSubmit={addCategory} className="piko-card space-y-3">
-                  <h2 className="text-[14px] font-semibold tracking-[-0.02em]">New category</h2>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={newCatName}
-                      onChange={(e) => setNewCatName(e.target.value)}
-                      placeholder="e.g. Smoothies"
-                      className="flex-1 h-10 px-3 rounded-[11px] border border-black/[0.12] text-[13.5px]"
-                    />
-                    <button
-                      type="submit"
-                      className="piko-press h-10 px-4 rounded-[11px] bg-[#111111] text-white text-[13px] font-medium cursor-pointer"
-                    >
-                      Add
-                    </button>
-                  </div>
-                </form>
-              </div>
+            {/* Category Filter Pills (Wrapped — No Awkward Horizontal Scroll) */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMenuCatFilter('all')}
+                className={`piko-press h-8 shrink-0 rounded-full px-3.5 text-[13px] font-medium cursor-pointer ${
+                  menuCatFilter === 'all'
+                    ? 'bg-[#111111] text-white'
+                    : 'bg-white border border-black/[0.08] text-[#595959] hover:text-[#111111]'
+                }`}
+              >
+                All ({data.items.length})
+              </button>
+              {data.categories.map((cat) => {
+                const count = data.items.filter((i) => i.categoryId === cat.id).length;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setMenuCatFilter(cat.id)}
+                    className={`piko-press h-8 shrink-0 rounded-full px-3.5 text-[13px] font-medium cursor-pointer ${
+                      menuCatFilter === cat.id
+                        ? 'bg-[#111111] text-white'
+                        : 'bg-white border border-black/[0.08] text-[#595959] hover:text-[#111111]'
+                    }`}
+                  >
+                    {cat.name} ({count})
+                  </button>
+                );
+              })}
+            </div>
 
-              {/* Live Items List */}
-              <div className="lg:col-span-8 space-y-4">
-                {data.categories.map((cat) => {
-                  const catItems = data.items.filter((i) => i.categoryId === cat.id);
-                  return (
-                    <section key={cat.id} className="piko-card">
-                      <div className="flex items-center justify-between mb-3">
-                        <h3 className="text-[15px] font-semibold tracking-[-0.02em]">{cat.name}</h3>
-                        <span className="text-[12px] text-[#6E6E73]">{catItems.length} items</span>
-                      </div>
-                      {catItems.length === 0 ? (
-                        <p className="text-[13px] text-[#86868B]">No items in this category yet.</p>
-                      ) : (
-                        <div className="divide-y divide-black/[0.06]">
-                          {catItems.map((item) => {
-                            const draft = editingPrices[item.id] ?? String(item.priceEtb);
-                            const changed = draft !== String(item.priceEtb);
-                            return (
-                              <div
-                                key={item.id}
-                                className="py-3 flex flex-wrap items-center justify-between gap-3"
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <p className="text-[14px] font-semibold text-[#111111] truncate">
-                                    {item.name}
-                                  </p>
-                                  {item.description && (
-                                    <p className="text-[12.5px] text-[#6E6E73] truncate">
-                                      {item.description}
+            {/* Menu Items List */}
+            <div className="piko-card p-0 overflow-hidden">
+              {filteredMenuItems.length === 0 ? (
+                <div className="p-10 text-center text-[14px] text-[#737373]">
+                  No items in this category yet. Tap <span className="font-medium text-[#111111]">Add item</span> above.
+                </div>
+              ) : (
+                <ul className="divide-y divide-black/[0.06]">
+                  {filteredMenuItems.map((item) => {
+                    const catName =
+                      data.categories.find((c) => c.id === item.categoryId)?.name ?? '';
+                    const draftPrice = editingPrices[item.id] ?? String(item.priceEtb);
+                    const dirty = draftPrice !== String(item.priceEtb);
+
+                    return (
+                      <li key={item.id} className="px-4 sm:px-5 py-4">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+                          <div className="flex items-center gap-3.5 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                editingItemId === item.id
+                                  ? setEditingItemId(null)
+                                  : startEditItem(item)
+                              }
+                              title="Edit dish photo and details"
+                              className="piko-press h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[#F2F2F4] flex items-center justify-center text-[#86868B] cursor-pointer"
+                            >
+                              {item.imageUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={item.imageUrl}
+                                  alt={item.name}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <HugeiconsIcon icon={Coffee01Icon} size={18} strokeWidth={1.7} />
+                              )}
+                            </button>
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p
+                                  className={`text-[15px] font-medium tracking-[-0.015em] truncate ${
+                                    item.available ? 'text-[#111111]' : 'text-[#86868B] line-through'
+                                  }`}
+                                >
+                                  {item.name}
+                                </p>
+                                {catName && (
+                                  <span className="hidden sm:inline-block rounded-full bg-[#F5F5F7] px-2 py-0.5 text-[11px] font-medium text-[#595959]">
+                                    {catName}
+                                  </span>
+                                )}
+                                {Boolean(item.fasting) && (
+                                  <span className="rounded-full bg-[#EBF9EF] px-2 py-0.5 text-[11px] font-medium text-[#248A3D]">
+                                    Fasting
+                                  </span>
+                                )}
+                              </div>
+                              {(item.ingredients || item.description) && (
+                                <p className="text-[12.5px] text-[#737373] truncate mt-0.5">
+                                  {item.ingredients || item.description}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                            {/* Inline ETB Price */}
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="number"
+                                inputMode="numeric"
+                                aria-label={`${item.name} price in ETB`}
+                                value={draftPrice}
+                                onChange={(e) =>
+                                  setEditingPrices((p) => ({ ...p, [item.id]: e.target.value }))
+                                }
+                                className="tnum h-9 w-22 rounded-full border border-black/[0.1] bg-[#FAFAFA] px-3 text-[14px] font-medium text-[#111111] focus:border-[#111111] focus:bg-white focus:outline-none"
+                              />
+                              {dirty && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = Number.parseInt(draftPrice, 10);
+                                    if (Number.isFinite(next) && next > 0) {
+                                      updateItem(item.id, { priceEtb: next });
+                                      setEditingPrices((p) => {
+                                        const copy = { ...p };
+                                        delete copy[item.id];
+                                        return copy;
+                                      });
+                                    }
+                                  }}
+                                  className="piko-press h-9 rounded-full bg-[#111111] px-3 text-[12px] font-medium text-white cursor-pointer"
+                                >
+                                  Save
+                                </button>
+                              )}
+                            </div>
+
+                            {/* Edit Item & Photo */}
+                            <button
+                              type="button"
+                              aria-label={`Edit ${item.name}`}
+                              title="Edit photo, ingredients & fasting label"
+                              onClick={() =>
+                                editingItemId === item.id
+                                  ? setEditingItemId(null)
+                                  : startEditItem(item)
+                              }
+                              className={`piko-press flex h-9 w-9 items-center justify-center rounded-full border cursor-pointer ${
+                                editingItemId === item.id
+                                  ? 'border-[#111111] bg-[#111111] text-white'
+                                  : 'border-black/[0.08] bg-white text-[#595959] hover:text-[#111111]'
+                              }`}
+                            >
+                              <HugeiconsIcon icon={Edit02Icon} size={15} strokeWidth={1.9} />
+                            </button>
+
+                            {/* Available Toggle */}
+                            <button
+                              type="button"
+                              onClick={() => updateItem(item.id, { available: !item.available })}
+                              className={`piko-press h-9 rounded-full px-3 text-[12.5px] font-medium cursor-pointer ${
+                                item.available
+                                  ? 'bg-[#F2F2F4] text-[#111111] hover:bg-[#E5E5E7]'
+                                  : 'bg-zinc-900 text-white'
+                              }`}
+                            >
+                              {item.available ? 'In stock' : 'Sold out'}
+                            </button>
+
+                            {/* Popular Star */}
+                            <button
+                              type="button"
+                              aria-label={item.popular ? 'Remove from popular' : 'Mark popular'}
+                              title={item.popular ? 'Popular item' : 'Mark popular'}
+                              onClick={() => updateItem(item.id, { popular: !item.popular })}
+                              className={`piko-press flex h-9 w-9 items-center justify-center rounded-full border cursor-pointer ${
+                                item.popular
+                                  ? 'border-[#111111] bg-[#111111] text-white'
+                                  : 'border-black/[0.08] bg-white text-[#737373] hover:text-[#111111]'
+                              }`}
+                            >
+                              <HugeiconsIcon icon={StarIcon} size={15} strokeWidth={1.9} />
+                            </button>
+
+                            {/* Delete */}
+                            <button
+                              type="button"
+                              aria-label={`Delete ${item.name}`}
+                              onClick={() => deleteItem(item.id)}
+                              className="piko-press flex h-9 w-9 items-center justify-center rounded-full border border-black/[0.08] bg-white text-[#737373] hover:border-[#FF0800]/30 hover:text-[#FF0800] cursor-pointer"
+                            >
+                              <HugeiconsIcon icon={Delete02Icon} size={15} strokeWidth={1.9} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Inline Full Item Editor (Photo, Ingredients, Fasting, Details) */}
+                        {editingItemId === item.id && (
+                          <form
+                            onSubmit={saveEditItem}
+                            className="mt-4 rounded-2xl border border-black/[0.08] bg-[#FAFAFA] p-4 space-y-3.5"
+                          >
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                              <div className="space-y-1">
+                                <label className="block text-[12.5px] font-medium text-[#404040]">
+                                  Item name
+                                </label>
+                                <input
+                                  type="text"
+                                  required
+                                  value={editDraft.name}
+                                  onChange={(e) =>
+                                    setEditDraft((d) => ({ ...d, name: e.target.value }))
+                                  }
+                                  onBlur={(e) =>
+                                    setEditDraft((d) => ({ ...d, name: toTitleCase(e.target.value) }))
+                                  }
+                                  className="h-10 w-full rounded-xl border border-black/[0.1] bg-white px-3 text-[16px] sm:text-[13.5px] text-[#111111] focus:border-[#111111] focus:outline-none"
+                                />
+                              </div>
+
+                              <div className="space-y-1">
+                                <label className="block text-[12.5px] font-medium text-[#404040]">
+                                  Category
+                                </label>
+                                <PikoSelect
+                                  ariaLabel="Edit category"
+                                  value={editDraft.categoryId}
+                                  options={data.categories.map((c) => ({
+                                    value: c.id,
+                                    label: c.name,
+                                  }))}
+                                  onChange={(val) =>
+                                    setEditDraft((d) => ({ ...d, categoryId: val }))
+                                  }
+                                />
+                              </div>
+
+                              <div className="space-y-1">
+                                <label className="block text-[12.5px] font-medium text-[#404040]">
+                                  Price (ETB)
+                                </label>
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  required
+                                  min={1}
+                                  value={editDraft.priceEtb}
+                                  onChange={(e) =>
+                                    setEditDraft((d) => ({ ...d, priceEtb: e.target.value }))
+                                  }
+                                  className="tnum h-10 w-full rounded-xl border border-black/[0.1] bg-white px-3 text-[16px] sm:text-[13.5px] text-[#111111] focus:border-[#111111] focus:outline-none"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div className="space-y-1">
+                                <label className="block text-[12.5px] font-medium text-[#404040]">
+                                  Ingredients
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editDraft.ingredients}
+                                  onChange={(e) =>
+                                    setEditDraft((d) => ({ ...d, ingredients: e.target.value }))
+                                  }
+                                  placeholder="e.g. Washed Yirgacheffe, oat milk, cinnamon"
+                                  className="h-10 w-full rounded-xl border border-black/[0.1] bg-white px-3 text-[16px] sm:text-[13.5px] text-[#111111] focus:border-[#111111] focus:outline-none"
+                                />
+                              </div>
+
+                              <div className="space-y-1">
+                                <label className="block text-[12.5px] font-medium text-[#404040]">
+                                  Description
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editDraft.description}
+                                  onChange={(e) =>
+                                    setEditDraft((d) => ({ ...d, description: e.target.value }))
+                                  }
+                                  className="h-10 w-full rounded-xl border border-black/[0.1] bg-white px-3 text-[16px] sm:text-[13.5px] text-[#111111] focus:border-[#111111] focus:outline-none"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-stretch">
+                              <ImageUploadField
+                                label="Dish photo"
+                                aspect="thumb"
+                                value={editDraft.imageUrl}
+                                onChange={(url) =>
+                                  setEditDraft((d) => ({ ...d, imageUrl: url }))
+                                }
+                              />
+
+                              <div className="space-y-1.5 flex flex-col">
+                                <label className="block text-[13px] font-medium text-[#404040]">
+                                  Dietary label
+                                </label>
+                                <div className="flex-1 min-h-[78px] rounded-2xl border border-black/[0.08] bg-white px-4 py-3 flex items-center justify-between gap-3">
+                                  <div className="min-w-0">
+                                    <p className="text-[13.5px] font-medium text-[#1D1D1F]">
+                                      Fasting (Tsom)
                                     </p>
-                                  )}
-                                </div>
-
-                                <div className="flex items-center gap-2">
-                                  <div className="flex items-center rounded-[10px] border border-black/[0.12] bg-[#FAFAFA] px-2 h-9">
-                                    <input
-                                      type="number"
-                                      min={1}
-                                      value={draft}
-                                      onChange={(e) =>
-                                        setEditingPrices((p) => ({
-                                          ...p,
-                                          [item.id]: e.target.value,
-                                        }))
-                                      }
-                                      className="w-16 bg-transparent text-[13.5px] font-semibold tnum focus:outline-none text-right"
-                                    />
-                                    <span className="ml-1 text-[11.5px] text-[#6E6E73]">ETB</span>
+                                    <p className="text-[12px] text-[#6E6E73] truncate">
+                                      Owner-verified fasting label.
+                                    </p>
                                   </div>
-
-                                  {changed && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const val = Number.parseInt(draft, 10);
-                                        if (val > 0) {
-                                          updateItem(item.id, { priceEtb: val });
-                                          setEditingPrices((p) => {
-                                            const copy = { ...p };
-                                            delete copy[item.id];
-                                            return copy;
-                                          });
-                                        }
-                                      }}
-                                      className="piko-press h-9 px-3 rounded-[10px] bg-[#E11D48] text-white text-[12.5px] font-semibold cursor-pointer"
-                                    >
-                                      Save
-                                    </button>
-                                  )}
-
                                   <button
                                     type="button"
+                                    role="switch"
+                                    aria-checked={editDraft.fasting}
                                     onClick={() =>
-                                      updateItem(item.id, { available: !item.available })
+                                      setEditDraft((d) => ({ ...d, fasting: !d.fasting }))
                                     }
-                                    className={`piko-press h-9 px-3 rounded-[10px] text-[12.5px] font-medium border cursor-pointer ${
-                                      item.available
-                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                                        : 'border-black/[0.1] bg-[#F5F5F7] text-[#6E6E73]'
+                                    className={`piko-press h-8 shrink-0 rounded-full px-3.5 text-[12px] font-medium cursor-pointer ${
+                                      editDraft.fasting
+                                        ? 'bg-[#1D1D1F] text-white'
+                                        : 'bg-[#F5F5F7] text-[#595959]'
                                     }`}
                                   >
-                                    {item.available ? 'Available' : 'Sold out'}
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    aria-label={`Delete ${item.name}`}
-                                    onClick={() => deleteItem(item.id)}
-                                    className="piko-press h-9 w-9 rounded-[10px] text-[#86868B] hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center cursor-pointer"
-                                  >
-                                    <HugeiconsIcon icon={Delete02Icon} size={16} strokeWidth={1.8} />
+                                    {editDraft.fasting ? 'Fasting' : 'Non-fasting'}
                                   </button>
                                 </div>
                               </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </section>
-                  );
-                })}
-              </div>
+                            </div>
+
+                            <div className="flex justify-end gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => setEditingItemId(null)}
+                                className="piko-press h-9 rounded-full border border-black/[0.1] bg-white px-4 text-[13px] font-medium text-[#404040] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="submit"
+                                disabled={savingItem}
+                                className="piko-press h-9 rounded-full bg-[#111111] px-5 text-[13px] font-medium text-white disabled:opacity-60 cursor-pointer"
+                              >
+                                {savingItem ? 'Saving...' : 'Save item'}
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
           </div>
         )}
 
-        {/* ======================== TAB 3: PAGE, WI-FI & PAY BILL ======================== */}
-        {tab === 'page' && venueForm && (
+        {/* =================================================================
+            3. VENUE TAB (Identity + Upload + Ethiopian Banks + Socials + Review + QR)
+           ================================================================= */}
+        {tab === 'venue' && venueForm && (
           <form onSubmit={saveVenue} className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 className="text-[22px] font-semibold tracking-[-0.03em]">
-                  Page, Wi-Fi &amp; Pay Bill
+                <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-[-0.03em] text-[#111111]">
+                  Venue &amp; Pay Bill
                 </h1>
-                <p className="text-[13.5px] text-[#6E6E73] mt-0.5">
-                  Configure what guests see when they tap your table tags.
+                <p className="text-[13.5px] text-[#595959] mt-0.5">
+                  Customize what guests see when they tap a table tag.
                 </p>
               </div>
               <button
                 type="submit"
                 disabled={savingVenue}
-                className="piko-press h-10 px-5 rounded-full bg-[#E11D48] text-white text-[13.5px] font-semibold disabled:opacity-60 cursor-pointer"
+                className="piko-press h-10 rounded-full bg-[#111111] px-6 text-[13.5px] font-medium text-white hover:bg-[#262626] disabled:opacity-60 cursor-pointer"
               >
-                {savingVenue ? 'Saving...' : 'Save Changes'}
+                {savingVenue ? 'Saving...' : 'Save changes'}
               </button>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              {/* Brand & Wi-Fi */}
-              <div className="lg:col-span-5 space-y-4">
-                <section className="piko-card space-y-3.5">
-                  <h2 className="text-[15px] font-semibold tracking-[-0.02em]">Venue identity</h2>
-                  <div>
-                    <label className="block text-[12px] font-medium text-[#6E6E73] mb-1">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left Column: Identity, Wi-Fi, Socials & Google Review */}
+              <div className="lg:col-span-6 min-w-0 space-y-5">
+                {/* Identity */}
+                <section className="piko-card space-y-4">
+                  <h2 className="text-[15px] font-semibold text-[#1D1D1F]">Venue identity</h2>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-[13px] font-medium text-[#404040]">
                       Venue name
                     </label>
                     <input
                       type="text"
                       value={venueForm.name}
                       onChange={(e) => setVenueForm({ ...venueForm, name: e.target.value })}
-                      className="w-full h-10 px-3 rounded-[11px] border border-black/[0.12] text-[13.5px]"
+                      className="h-12 w-full rounded-2xl border border-black/[0.1] bg-white px-4 text-[16px] sm:text-[14px] text-[#1D1D1F] focus:border-[#1D1D1F] focus:outline-none"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[12px] font-medium text-[#6E6E73] mb-1">
-                      Tagline
-                    </label>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-[13px] font-medium text-[#404040]">Tagline</label>
                     <input
                       type="text"
                       value={venueForm.tagline}
                       onChange={(e) => setVenueForm({ ...venueForm, tagline: e.target.value })}
-                      className="w-full h-10 px-3 rounded-[11px] border border-black/[0.12] text-[13.5px]"
+                      placeholder="Specialty Coffee · Bakery · Kitchen"
+                      className="h-12 w-full rounded-2xl border border-black/[0.1] bg-white px-4 text-[16px] sm:text-[14px] text-[#1D1D1F] focus:border-[#1D1D1F] focus:outline-none"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[12px] font-medium text-[#6E6E73] mb-1">
-                      Cover photo URL
-                    </label>
-                    <input
-                      type="url"
-                      value={venueForm.coverUrl}
-                      onChange={(e) => setVenueForm({ ...venueForm, coverUrl: e.target.value })}
-                      className="w-full h-10 px-3 rounded-[11px] border border-black/[0.12] text-[13.5px]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[12px] font-medium text-[#6E6E73] mb-1">
-                      Accent color
-                    </label>
-                    <div className="flex items-center gap-2.5">
-                      {['#E11D48', '#DC2626', '#111111', '#EA580C', '#15803D'].map((hex) => (
-                        <button
-                          key={hex}
-                          type="button"
-                          onClick={() => setVenueForm({ ...venueForm, accentColor: hex })}
-                          className="h-8 w-8 rounded-full border-2 cursor-pointer"
-                          style={{
-                            backgroundColor: hex,
-                            borderColor: venueForm.accentColor === hex ? '#111111' : 'transparent',
-                          }}
-                          aria-label={`Select color ${hex}`}
-                        />
-                      ))}
+
+                  <ImageUploadField
+                    label="Cover photo"
+                    aspect="cover"
+                    value={venueForm.coverUrl}
+                    onChange={(url) => setVenueForm({ ...venueForm, coverUrl: url })}
+                  />
+
+                  <div className="space-y-2.5 pt-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-[13px] font-medium text-[#404040]">
+                        Brand color
+                      </label>
+                      <span className="text-[12px] font-medium text-[#6E6E73] tnum uppercase">
+                        {venueForm.accentColor}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-2">
+                      {ACCENT_SWATCHES.map((swatch) => {
+                        const active =
+                          venueForm.accentColor.toLowerCase() === swatch.hex.toLowerCase();
+                        return (
+                          <button
+                            key={swatch.hex}
+                            type="button"
+                            aria-label={`${swatch.name} (${swatch.hex})`}
+                            onClick={() => setVenueForm({ ...venueForm, accentColor: swatch.hex })}
+                            className={`piko-press flex flex-col items-center gap-1.5 rounded-2xl border p-2 cursor-pointer ${
+                              active
+                                ? 'border-[#1D1D1F] bg-[#F5F5F7]'
+                                : 'border-black/[0.06] bg-white hover:border-black/20'
+                            }`}
+                          >
+                            <span
+                              className="flex h-7 w-7 items-center justify-center rounded-full ring-1 ring-black/10"
+                              style={{ backgroundColor: swatch.hex }}
+                            >
+                              {active && (
+                                <HugeiconsIcon
+                                  icon={CheckmarkCircle02Icon}
+                                  size={14}
+                                  strokeWidth={2.4}
+                                  className="text-white"
+                                />
+                              )}
+                            </span>
+                            <span className="text-[11px] font-medium text-[#404040] truncate w-full text-center">
+                              {swatch.name}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <span
+                        className="h-10 w-10 shrink-0 rounded-full border border-black/10"
+                        style={{ backgroundColor: venueForm.accentColor }}
+                      />
+                      <input
+                        type="text"
+                        aria-label="Custom hex color"
+                        value={venueForm.accentColor}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          setVenueForm({
+                            ...venueForm,
+                            accentColor: raw.startsWith('#') ? raw.slice(0, 7) : `#${raw.slice(0, 6)}`,
+                          });
+                        }}
+                        placeholder="#4A1D0B"
+                        className="tnum h-10 flex-1 min-w-0 rounded-2xl border border-black/[0.1] bg-white px-3.5 text-[16px] sm:text-[13.5px] font-medium uppercase text-[#1D1D1F] focus:border-[#1D1D1F] focus:outline-none"
+                      />
                     </div>
                   </div>
                 </section>
 
+                {/* Guest Wi-Fi */}
                 <section className="piko-card space-y-3.5">
                   <div className="flex items-center gap-2">
-                    <HugeiconsIcon icon={Wifi01Icon} size={17} className="text-emerald-600" />
-                    <h2 className="text-[15px] font-semibold tracking-[-0.02em]">Guest Wi-Fi</h2>
+                    <HugeiconsIcon
+                      icon={Wifi02Icon}
+                      size={17}
+                      strokeWidth={1.9}
+                      className="text-[#1D1D1F]"
+                    />
+                    <h2 className="text-[15px] font-semibold text-[#1D1D1F]">Guest Wi-Fi</h2>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[12px] font-medium text-[#6E6E73] mb-1">
+                    <div className="space-y-1.5 min-w-0">
+                      <label className="block text-[13px] font-medium text-[#404040]">
                         Network name (SSID)
                       </label>
                       <input
                         type="text"
                         value={venueForm.wifiSsid}
                         onChange={(e) => setVenueForm({ ...venueForm, wifiSsid: e.target.value })}
-                        className="w-full h-10 px-3 rounded-[11px] border border-black/[0.12] text-[13.5px]"
+                        placeholder="CafeGuest_5G"
+                        className="h-12 w-full rounded-2xl border border-black/[0.1] bg-white px-4 text-[16px] sm:text-[14px] text-[#1D1D1F] focus:border-[#1D1D1F] focus:outline-none"
                       />
                     </div>
-                    <div>
-                      <label className="block text-[12px] font-medium text-[#6E6E73] mb-1">
+                    <div className="space-y-1.5 min-w-0">
+                      <label className="block text-[13px] font-medium text-[#404040]">
                         Password
                       </label>
                       <input
@@ -950,119 +1518,214 @@ export function OwnerPortalClient() {
                         onChange={(e) =>
                           setVenueForm({ ...venueForm, wifiPassword: e.target.value })
                         }
-                        className="w-full h-10 px-3 rounded-[11px] border border-black/[0.12] text-[13.5px] tnum"
+                        placeholder="coffee2026"
+                        className="h-12 w-full rounded-2xl border border-black/[0.1] bg-white px-4 text-[16px] sm:text-[14px] text-[#1D1D1F] focus:border-[#1D1D1F] focus:outline-none"
                       />
                     </div>
                   </div>
                 </section>
 
-                <section className="piko-card space-y-3">
-                  <h2 className="text-[15px] font-semibold tracking-[-0.02em]">Socials &amp; Maps</h2>
-                  <input
-                    type="url"
-                    value={venueForm.instagramUrl}
-                    onChange={(e) => setVenueForm({ ...venueForm, instagramUrl: e.target.value })}
-                    placeholder="Instagram URL"
-                    className="w-full h-10 px-3 rounded-[11px] border border-black/[0.12] text-[13.5px]"
-                  />
-                  <input
-                    type="url"
-                    value={venueForm.tiktokUrl}
-                    onChange={(e) => setVenueForm({ ...venueForm, tiktokUrl: e.target.value })}
-                    placeholder="TikTok URL"
-                    className="w-full h-10 px-3 rounded-[11px] border border-black/[0.12] text-[13.5px]"
-                  />
-                  <input
-                    type="url"
-                    value={venueForm.mapsUrl}
-                    onChange={(e) => setVenueForm({ ...venueForm, mapsUrl: e.target.value })}
-                    placeholder="Google Maps URL"
-                    className="w-full h-10 px-3 rounded-[11px] border border-black/[0.12] text-[13.5px]"
-                  />
+                {/* Google Review & Social Media */}
+                <section className="piko-card space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <HugeiconsIcon
+                        icon={Globe02Icon}
+                        size={17}
+                        strokeWidth={1.9}
+                        className="text-[#1D1D1F] shrink-0"
+                      />
+                      <h2 className="text-[15px] font-semibold text-[#1D1D1F] truncate">
+                        Google Review &amp; Socials
+                      </h2>
+                    </div>
+                    {availableSocials.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSocialRows((prev) => [
+                            ...prev,
+                            { platform: availableSocials[0].value, url: '' },
+                          ])
+                        }
+                        className="piko-press inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-black/[0.1] bg-white px-3 text-[12.5px] font-medium text-[#1D1D1F] hover:border-black/25 cursor-pointer"
+                      >
+                        <HugeiconsIcon icon={Add01Icon} size={13} strokeWidth={2} />
+                        Add social
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Dedicated Google Review link */}
+                  <div className="space-y-1.5">
+                    <label className="flex items-center gap-1.5 text-[13px] font-medium text-[#404040]">
+                      <HugeiconsIcon icon={StarIcon} size={14} strokeWidth={1.9} />
+                      Google Review / Maps link
+                    </label>
+                    <input
+                      type="url"
+                      value={venueForm.googleReviewUrl || venueForm.mapsUrl || ''}
+                      onChange={(e) =>
+                        setVenueForm({
+                          ...venueForm,
+                          googleReviewUrl: e.target.value,
+                          mapsUrl: e.target.value,
+                        })
+                      }
+                      placeholder="https://g.page/r/your-cafe/review"
+                      className="h-12 w-full rounded-2xl border border-black/[0.1] bg-white px-4 text-[16px] sm:text-[14px] text-[#1D1D1F] placeholder:text-[#86868B] focus:border-[#1D1D1F] focus:outline-none"
+                    />
+                    <p className="text-[12px] text-[#6E6E73]">
+                      Adds a &ldquo;Leave a Google Review&rdquo; row on your live guest page.
+                    </p>
+                  </div>
+
+                  {/* Main Social Platforms Dropdown (Instagram, TikTok, Facebook, Website) */}
+                  {socialRows.length > 0 && (
+                    <div className="space-y-3 pt-1">
+                      {socialRows.map((row, idx) => {
+                        const meta = SOCIAL_PLATFORMS.find((p) => p.value === row.platform)!;
+                        const rowOptions = SOCIAL_PLATFORMS.filter(
+                          (p) => p.value === row.platform || !usedSocials.has(p.value)
+                        ).map((p) => ({
+                          value: p.value,
+                          label: p.label,
+                          icon: <SocialBrandIcon platform={p.value} size={18} />,
+                        }));
+
+                        return (
+                          <div
+                            key={`${row.platform}-${idx}`}
+                            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 min-w-0"
+                          >
+                            <div className="flex items-center gap-2 sm:contents">
+                              <PikoSelect
+                                ariaLabel="Social media platform"
+                                value={row.platform}
+                                options={rowOptions}
+                                onChange={(nextPlatform) =>
+                                  setSocialRows((prev) =>
+                                    prev.map((r, i) =>
+                                      i === idx
+                                        ? { ...r, platform: nextPlatform as SocialPlatform }
+                                        : r
+                                    )
+                                  )
+                                }
+                                className="flex-1 sm:flex-none sm:w-36 min-w-0 shrink-0"
+                              />
+                              <button
+                                type="button"
+                                aria-label={`Remove ${meta.label}`}
+                                onClick={() =>
+                                  setSocialRows((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                                className="piko-press sm:hidden flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-black/[0.08] bg-white text-[#6E6E73] hover:text-[#FF0800] cursor-pointer"
+                              >
+                                <HugeiconsIcon icon={Delete02Icon} size={16} strokeWidth={1.9} />
+                              </button>
+                            </div>
+                            <input
+                              type="url"
+                              value={row.url}
+                              onChange={(e) =>
+                                setSocialRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, url: e.target.value } : r))
+                                )
+                              }
+                              placeholder={meta.placeholder}
+                              className="h-12 flex-1 min-w-0 w-full rounded-2xl border border-black/[0.1] bg-white px-4 text-[16px] sm:text-[14px] text-[#1D1D1F] placeholder:text-[#86868B] focus:border-[#1D1D1F] focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              aria-label={`Remove ${meta.label}`}
+                              onClick={() =>
+                                setSocialRows((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="piko-press hidden sm:flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-black/[0.08] bg-white text-[#6E6E73] hover:text-[#FF0800] cursor-pointer"
+                            >
+                              <HugeiconsIcon icon={Delete02Icon} size={15} strokeWidth={1.9} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </section>
               </div>
 
-              {/* Pay Bill Accounts */}
-              <div className="lg:col-span-7">
+              {/* Right Column: Ethiopian Banks Pay Bill + Table QR Codes */}
+              <div className="lg:col-span-6 min-w-0 space-y-5">
                 <section className="piko-card space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <HugeiconsIcon icon={CreditCardIcon} size={18} className="text-[#E11D48]" />
-                      <h2 className="text-[15px] font-semibold tracking-[-0.02em]">
-                        Pay Bill accounts (one-tap copy)
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <HugeiconsIcon
+                        icon={CreditCardIcon}
+                        size={17}
+                        strokeWidth={1.9}
+                        className="text-[#1D1D1F] shrink-0"
+                      />
+                      <h2 className="text-[15px] font-semibold text-[#1D1D1F] truncate">
+                        Pay Bill accounts
                       </h2>
                     </div>
                     <button
                       type="button"
                       onClick={() =>
-                        setPayForm((p) => [
-                          ...p,
+                        setPayForm((prev) => [
+                          ...prev,
                           {
                             id: `tmp_${Date.now()}`,
-                            provider: 'cbe',
-                            label: 'Commercial Bank of Ethiopia',
+                            provider: 'telebirr',
+                            label: 'Telebirr',
                             accountName: venueForm.name.toUpperCase(),
                             accountNumber: '',
                             qrImageUrl: '',
                           },
                         ])
                       }
-                      className="piko-press h-8 px-3 rounded-full bg-[#F5F5F7] text-[12.5px] font-medium text-[#111111] inline-flex items-center gap-1 cursor-pointer"
+                      className="piko-press inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-black/[0.1] bg-white px-3 text-[12.5px] font-medium text-[#1D1D1F] hover:border-black/25 cursor-pointer"
                     >
-                      <HugeiconsIcon icon={Add01Icon} size={14} strokeWidth={2} />
-                      Add account
+                      <HugeiconsIcon icon={Add01Icon} size={13} strokeWidth={2} />
+                      Add bank
                     </button>
                   </div>
 
-                  <p className="text-[13px] text-[#6E6E73]">
-                    Display your exact Account Holder Name so guests send money with confidence. Piko
-                    never touches your funds.
+                  <p className="text-[13px] text-[#6E6E73] leading-relaxed">
+                    Choose from Ethiopian banks &amp; mobile money. Guests copy your verified
+                    account number in one tap.
                   </p>
 
                   <div className="space-y-3">
                     {payForm.map((pm, idx) => (
                       <div
                         key={pm.id}
-                        className="rounded-[14px] border border-black/[0.08] bg-[#FAFAFA] p-4 space-y-3"
+                        className="rounded-2xl border border-black/[0.07] bg-[#F5F5F7]/70 p-3.5 space-y-3 min-w-0"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <select
+                        <div className="flex items-center gap-2 min-w-0">
+                          <PikoSelect
+                            ariaLabel="Ethiopian bank or mobile money provider"
                             value={pm.provider}
-                            onChange={(e) => {
-                              const next = [...payForm];
-                              const provider = e.target
-                                .value as DashboardPayload['paymentMethods'][number]['provider'];
-                              const defaultLabels: Record<string, string> = {
-                                telebirr: 'Telebirr',
-                                cbe: 'Commercial Bank of Ethiopia',
-                                boa: 'Bank of Abyssinia',
-                                dashen: 'Dashen Bank',
-                                awash: 'Awash Bank',
-                                other: 'Bank Transfer',
-                              };
-                              next[idx] = {
-                                ...pm,
-                                provider,
-                                label: defaultLabels[provider] ?? pm.label,
-                              };
-                              setPayForm(next);
+                            options={bankSelectOptions}
+                            searchable
+                            searchPlaceholder="Search Ethiopian banks..."
+                            onChange={(val) => {
+                              const bank = getBankMeta(val);
+                              setPayForm((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, provider: val, label: bank.label } : row
+                                )
+                              );
                             }}
-                            className="h-9 px-3 rounded-[9px] border border-black/[0.12] bg-white text-[13px] font-medium"
-                          >
-                            <option value="telebirr">Telebirr</option>
-                            <option value="cbe">CBE</option>
-                            <option value="boa">Bank of Abyssinia</option>
-                            <option value="dashen">Dashen Bank</option>
-                            <option value="awash">Awash Bank</option>
-                            <option value="other">Other</option>
-                          </select>
-
+                            className="flex-1 min-w-0"
+                          />
                           <button
                             type="button"
-                            onClick={() => setPayForm((p) => p.filter((_, i) => i !== idx))}
-                            className="text-[12.5px] text-rose-600 hover:underline cursor-pointer"
+                            aria-label="Remove account"
+                            onClick={() => setPayForm((prev) => prev.filter((_, i) => i !== idx))}
+                            className="piko-press flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-black/[0.08] bg-white text-[#6E6E73] hover:text-[#FF0800] cursor-pointer"
                           >
-                            Remove
+                            <HugeiconsIcon icon={Delete02Icon} size={15} strokeWidth={1.9} />
                           </button>
                         </div>
 
@@ -1070,385 +1733,324 @@ export function OwnerPortalClient() {
                           <input
                             type="text"
                             value={pm.accountName}
-                            onChange={(e) => {
-                              const next = [...payForm];
-                              next[idx] = { ...pm, accountName: e.target.value };
-                              setPayForm(next);
-                            }}
-                            placeholder="Exact Account Holder Name"
-                            className="h-10 px-3 rounded-[10px] border border-black/[0.12] bg-white text-[13px]"
+                            onChange={(e) =>
+                              setPayForm((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, accountName: e.target.value } : row
+                                )
+                              )
+                            }
+                            placeholder="Account holder name"
+                            className="h-11 w-full min-w-0 rounded-2xl border border-black/[0.1] bg-white px-3.5 text-[16px] sm:text-[13.5px] text-[#1D1D1F] placeholder:text-[#86868B] focus:border-[#1D1D1F] focus:outline-none"
                           />
                           <input
                             type="text"
+                            inputMode="numeric"
                             value={pm.accountNumber}
-                            onChange={(e) => {
-                              const next = [...payForm];
-                              next[idx] = { ...pm, accountNumber: e.target.value };
-                              setPayForm(next);
-                            }}
-                            placeholder="Account or Telebirr number"
-                            className="h-10 px-3 rounded-[10px] border border-black/[0.12] bg-white text-[13.5px] font-medium tnum"
+                            onChange={(e) =>
+                              setPayForm((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, accountNumber: e.target.value } : row
+                                )
+                              )
+                            }
+                            placeholder="Account or phone number"
+                            className="tnum h-11 w-full min-w-0 rounded-2xl border border-black/[0.1] bg-white px-3.5 text-[16px] sm:text-[13.5px] text-[#1D1D1F] placeholder:text-[#86868B] focus:border-[#1D1D1F] focus:outline-none"
                           />
                         </div>
                       </div>
                     ))}
                   </div>
                 </section>
+
+                {/* Table Tags & QR Codes */}
+                <section className="piko-card space-y-4">
+                  <div className="flex items-center gap-2">
+                    <HugeiconsIcon
+                      icon={QrCodeIcon}
+                      size={17}
+                      strokeWidth={1.9}
+                      className="text-[#1D1D1F]"
+                    />
+                    <h2 className="text-[15px] font-semibold text-[#1D1D1F]">Table QR tags</h2>
+                  </div>
+
+                  <div className="flex items-center gap-2 min-w-0">
+                    <input
+                      type="text"
+                      value={newTagLabel}
+                      onChange={(e) => setNewTagLabel(e.target.value)}
+                      placeholder="e.g. Table 6 · Patio"
+                      className="h-11 flex-1 min-w-0 rounded-full border border-black/[0.1] bg-white px-4 text-[16px] sm:text-[13.5px] text-[#1D1D1F] placeholder:text-[#86868B] focus:border-[#1D1D1F] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={createTag}
+                      className="piko-press h-11 shrink-0 rounded-full bg-[#1D1D1F] px-4 text-[13px] font-medium text-white hover:bg-[#333336] cursor-pointer"
+                    >
+                      Add tag
+                    </button>
+                  </div>
+
+                  <ul className="divide-y divide-black/[0.06] rounded-2xl border border-black/[0.06] bg-[#FAFAFA] overflow-hidden">
+                    {data.tags.map((tg) => (
+                      <li
+                        key={tg.id}
+                        className="flex items-center justify-between gap-3 px-4 py-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[13.5px] font-medium text-[#111111] truncate">
+                            {tg.label}
+                          </p>
+                          <p className="text-[12px] text-[#737373] tnum">
+                            /t/{tg.code} · {tg.scans} taps
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openQrPreview(tg.code, tg.label)}
+                          className="piko-press inline-flex h-8 items-center gap-1.5 rounded-full border border-black/[0.1] bg-white px-3 text-[12px] font-medium text-[#111111] hover:border-black/25 cursor-pointer"
+                        >
+                          <HugeiconsIcon icon={QrCodeIcon} size={13} strokeWidth={1.9} />
+                          QR
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               </div>
             </div>
           </form>
         )}
 
-        {/* ======================== TAB 4: DYNAMIC NFC + QR TAGS ======================== */}
-        {tab === 'tags' && (
-          <div className="space-y-6">
-            <div>
-              <h1 className="text-[22px] font-semibold tracking-[-0.03em]">Dynamic NFC + QR tags</h1>
-              <p className="text-[13.5px] text-[#6E6E73] mt-0.5">
-                Every tag encodes a permanent redirect link (e.g. <code>/t/8392</code>) so your
-                physical stickers never go obsolete.
-              </p>
-            </div>
-
-            <form
-              onSubmit={createTag}
-              className="piko-card flex flex-wrap items-end gap-3"
-            >
-              <div className="flex-1 min-w-[200px]">
-                <label className="block text-[12px] font-medium text-[#6E6E73] mb-1">
-                  Table or placement label
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newTagLabel}
-                  onChange={(e) => setNewTagLabel(e.target.value)}
-                  placeholder="e.g. Table 6 · Balcony"
-                  className="w-full h-10 px-3 rounded-[11px] border border-black/[0.12] text-[13.5px]"
-                />
-              </div>
-              <div>
-                <label className="block text-[12px] font-medium text-[#6E6E73] mb-1">
-                  Hardware format
-                </label>
-                <select
-                  value={newTagType}
-                  onChange={(e) =>
-                    setNewTagType(e.target.value as 'edge_sticker' | 'wooden_stand')
-                  }
-                  className="h-10 px-3 rounded-[11px] border border-black/[0.12] bg-white text-[13.5px]"
-                >
-                  <option value="edge_sticker">Table-Edge NFC+QR Sticker</option>
-                  <option value="wooden_stand">Branded Wooden Counter Stand</option>
-                </select>
-              </div>
-              <button
-                type="submit"
-                className="piko-press h-10 px-5 rounded-[11px] bg-[#E11D48] text-white text-[13.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <HugeiconsIcon icon={Add01Icon} size={16} strokeWidth={2.2} />
-                Create Tag
-              </button>
-            </form>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {data.tags.map((tag) => (
-                <div key={tag.id} className="piko-card flex flex-col justify-between gap-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-[15px] font-semibold text-[#111111]">{tag.label}</p>
-                      <p className="text-[12.5px] text-[#6E6E73] mt-0.5">
-                        {tag.tagType === 'wooden_stand' ? 'Wooden Counter Stand' : 'Table-Edge Sticker'}
-                      </p>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-full bg-[#F5F5F7] text-[12px] font-semibold tnum">
-                      {tag.scans} taps
-                    </span>
-                  </div>
-
-                  <div className="rounded-[10px] bg-[#F5F5F7] px-3 py-2 flex items-center justify-between gap-2">
-                    <code className="text-[12.5px] text-[#111111] font-medium truncate">
-                      /t/{tag.code}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const url = `${window.location.origin}/t/${tag.code}`;
-                        navigator.clipboard?.writeText(url);
-                        flash(`Copied /t/${tag.code}`);
-                      }}
-                      className="text-[12px] font-medium text-[#E11D48] inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <HugeiconsIcon icon={Copy01Icon} size={13} />
-                      Copy
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openQrPreview(tag.code, tag.label)}
-                      className="piko-press flex-1 h-9 rounded-[10px] border border-black/[0.1] bg-white text-[13px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#FAFAFA]"
-                    >
-                      <HugeiconsIcon icon={QrCodeIcon} size={15} />
-                      Print QR
-                    </button>
-                    <Link
-                      href={`/t/${tag.code}`}
-                      target="_blank"
-                      className="piko-press h-9 px-3.5 rounded-[10px] bg-[#111111] text-white text-[13px] font-medium inline-flex items-center justify-center"
-                    >
-                      Test Tap
-                    </Link>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* ======================== TAB 5: INBOX & TAG ORDERS ======================== */}
+        {/* =================================================================
+            4. INBOX TAB (Organized with Status, Rating & Search Filters)
+           ================================================================= */}
         {tab === 'inbox' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Private Suggestions */}
-            <section className="lg:col-span-6 space-y-3.5">
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 className="text-[20px] font-semibold tracking-[-0.025em]">
-                  Private suggestion box
+                <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-[-0.03em] text-[#111111]">
+                  Guest inbox
                 </h1>
-                <p className="text-[13px] text-[#6E6E73] mt-0.5">
-                  Direct guest notes—solve issues privately before they become 1-star public reviews.
+                <p className="text-[13.5px] text-[#595959] mt-0.5">
+                  Private notes sent directly from table tags—never published publicly.
                 </p>
               </div>
-
-              {data.suggestions.length === 0 ? (
-                <div className="piko-card text-[13.5px] text-[#6E6E73]">
-                  No guest suggestions yet.
-                </div>
-              ) : (
-                data.suggestions.map((s) => (
-                  <div
-                    key={s.id}
-                    className={`piko-card space-y-2.5 ${s.resolved ? 'opacity-60' : ''}`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1 text-[#E11D48]">
-                        {Array.from({ length: s.rating }).map((_, idx) => (
-                          <HugeiconsIcon key={idx} icon={StarIcon} size={14} strokeWidth={2} />
-                        ))}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => toggleSuggestion(s.id, !s.resolved)}
-                        className="text-[12px] font-medium text-[#6E6E73] hover:text-[#111111] cursor-pointer"
-                      >
-                        {s.resolved ? 'Resolved · Reopen' : 'Mark resolved'}
-                      </button>
-                    </div>
-                    <p className="text-[14px] text-[#111111] leading-relaxed">{s.message}</p>
-                    {s.guestContact && (
-                      <p className="text-[12px] text-[#6E6E73] flex items-center gap-1.5">
-                        <HugeiconsIcon icon={Message01Icon} size={13} />
-                        Contact: {s.guestContact}
-                      </p>
-                    )}
-                  </div>
-                ))
+              {unresolvedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={markAllResolved}
+                  className="piko-press h-9 rounded-full border border-black/[0.1] bg-white px-4 text-[13px] font-medium text-[#111111] hover:border-black/25 cursor-pointer"
+                >
+                  Mark all resolved
+                </button>
               )}
-            </section>
+            </div>
 
-            {/* Hardware Tag Package Order */}
-            <section className="lg:col-span-6 space-y-4">
-              <div>
-                <h2 className="text-[20px] font-semibold tracking-[-0.025em]">
-                  Order NFC + QR hardware
-                </h2>
-                <p className="text-[13px] text-[#6E6E73] mt-0.5">
-                  Waterproof table-edge stickers + optional wooden counter stand, delivered in 48h.
-                </p>
-              </div>
-
-              <form onSubmit={submitOrder} className="piko-card space-y-4">
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[12px] font-medium text-[#6E6E73] mb-1">
-                      Edge Stickers (350 ETB ea)
-                    </label>
-                    <input
-                      type="number"
-                      min={5}
-                      max={200}
-                      value={orderForm.edgeStickersQty}
-                      onChange={(e) =>
-                        setOrderForm((p) => ({
-                          ...p,
-                          edgeStickersQty: Math.max(5, Number(e.target.value) || 5),
-                        }))
-                      }
-                      className="w-full h-10 px-3 rounded-[11px] border border-black/[0.12] text-[14px] font-semibold tnum"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[12px] font-medium text-[#6E6E73] mb-1">
-                      Wooden Stands (1,800 ETB ea)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={20}
-                      value={orderForm.woodenStandsQty}
-                      onChange={(e) =>
-                        setOrderForm((p) => ({
-                          ...p,
-                          woodenStandsQty: Math.max(0, Number(e.target.value) || 0),
-                        }))
-                      }
-                      className="w-full h-10 px-3 rounded-[11px] border border-black/[0.12] text-[14px] font-semibold tnum"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[12px] font-medium text-[#6E6E73] mb-1.5">
-                    Bundled Software Plan (no monthly chasing)
-                  </label>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {(
-                      [
-                        { id: 'starter_6m', title: '6-Month Plan', price: '3,500 ETB' },
-                        { id: 'annual_12m', title: 'Annual Plan (Save 14%)', price: '6,000 ETB' },
-                      ] as const
-                    ).map((pl) => (
-                      <button
-                        key={pl.id}
-                        type="button"
-                        onClick={() => setOrderForm((p) => ({ ...p, plan: pl.id }))}
-                        className={`p-3 rounded-[12px] border text-left cursor-pointer transition-colors ${
-                          orderForm.plan === pl.id
-                            ? 'border-[#E11D48] bg-rose-50/60'
-                            : 'border-black/[0.1] bg-white'
-                        }`}
-                      >
-                        <p className="text-[13px] font-semibold text-[#111111]">{pl.title}</p>
-                        <p className="text-[12px] text-[#6E6E73] tnum mt-0.5">{pl.price}</p>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <input
-                    type="text"
-                    required
-                    value={orderForm.deliveryAddress}
-                    onChange={(e) =>
-                      setOrderForm((p) => ({ ...p, deliveryAddress: e.target.value }))
-                    }
-                    placeholder="Addis Ababa delivery address"
-                    className="h-10 px-3 rounded-[11px] border border-black/[0.12] text-[13.5px]"
-                  />
-                  <input
-                    type="tel"
-                    required
-                    value={orderForm.contactPhone}
-                    onChange={(e) =>
-                      setOrderForm((p) => ({ ...p, contactPhone: e.target.value }))
-                    }
-                    placeholder="Phone (e.g. 0911...)"
-                    className="h-10 px-3 rounded-[11px] border border-black/[0.12] text-[13.5px] tnum"
-                  />
-                </div>
-
-                <div className="rounded-[12px] bg-[#F5F5F7] p-3.5 text-[12.5px] text-[#6E6E73] space-y-1">
-                  <p className="font-semibold text-[#111111]">Pay via Telebirr / CBE to Piko:</p>
-                  <p className="tnum">Telebirr: 0911 800 900 · CBE: 1000512904411 (PIKO TECH PLC)</p>
-                </div>
-
-                <input
-                  type="text"
-                  value={orderForm.paymentRef}
-                  onChange={(e) => setOrderForm((p) => ({ ...p, paymentRef: e.target.value }))}
-                  placeholder="Optional Telebirr / CBE transaction reference"
-                  className="w-full h-10 px-3 rounded-[11px] border border-black/[0.12] text-[13.5px]"
-                />
-
-                <div className="pt-1 flex items-center justify-between">
-                  <div>
-                    <span className="text-[12px] text-[#6E6E73] block">Total</span>
-                    <span className="text-[20px] font-semibold tracking-[-0.025em] tnum">
-                      {orderTotalEtb.toLocaleString('en-US')} ETB
-                    </span>
-                  </div>
+            {/* Filter & Search Toolbar */}
+            <div className="piko-card flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: `All (${data.suggestions.length})` },
+                    { id: 'unread', label: `Unread (${unresolvedCount})` },
+                    {
+                      id: 'resolved',
+                      label: `Resolved (${data.suggestions.length - unresolvedCount})`,
+                    },
+                  ] as const
+                ).map((f) => (
                   <button
-                    type="submit"
-                    disabled={placingOrder}
-                    className="piko-press h-11 px-6 rounded-full bg-[#E11D48] text-white text-[14px] font-semibold disabled:opacity-60 cursor-pointer"
+                    key={f.id}
+                    type="button"
+                    onClick={() => setInboxStatus(f.id)}
+                    className={`piko-press h-8 rounded-full px-3.5 text-[12.5px] font-medium cursor-pointer ${
+                      inboxStatus === f.id
+                        ? 'bg-[#111111] text-white'
+                        : 'bg-[#F5F5F7] text-[#595959] hover:text-[#111111]'
+                    }`}
                   >
-                    {placingOrder ? 'Placing...' : 'Place Hardware Order'}
+                    {f.label}
                   </button>
-                </div>
-              </form>
+                ))}
 
-              {data.orders.length > 0 && (
-                <div className="piko-card space-y-2.5">
-                  <h3 className="text-[14px] font-semibold">Recent orders</h3>
-                  {data.orders.map((o) => (
-                    <div
-                      key={o.id}
-                      className="flex items-center justify-between text-[13px] py-2 border-t border-black/[0.06] first:border-0"
-                    >
-                      <span>
-                        {o.edgeStickersQty} stickers + {o.woodenStandsQty} stand
-                      </span>
-                      <span className="font-semibold tnum">
-                        {o.totalEtb.toLocaleString('en-US')} ETB ·{' '}
-                        <span className="text-[#E11D48] capitalize">
-                          {o.status.replace('_', ' ')}
+                <span className="hidden sm:inline-block h-4 w-px bg-black/10 mx-1" />
+
+                {(
+                  [
+                    { id: 'all', label: 'Any rating' },
+                    { id: 'low', label: '≤ 3★' },
+                    { id: 'high', label: '4–5★' },
+                  ] as const
+                ).map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => setInboxRating(r.id)}
+                    className={`piko-press h-8 rounded-full px-3 text-[12.5px] font-medium cursor-pointer ${
+                      inboxRating === r.id
+                        ? 'bg-[#111111] text-white'
+                        : 'bg-white border border-black/[0.08] text-[#595959] hover:text-[#111111]'
+                    }`}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative sm:w-56">
+                <HugeiconsIcon
+                  icon={Search01Icon}
+                  size={15}
+                  strokeWidth={1.9}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#86868B]"
+                />
+                <input
+                  type="search"
+                  value={inboxQuery}
+                  onChange={(e) => setInboxQuery(e.target.value)}
+                  placeholder="Search messages..."
+                  className="h-9 w-full rounded-full border border-black/[0.08] bg-[#FAFAFA] pl-9 pr-3.5 text-[16px] sm:text-[13px] text-[#111111] placeholder:text-[#86868B] focus:border-[#111111] focus:bg-white focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Messages List */}
+            {filteredSuggestions.length === 0 ? (
+              <div className="piko-card py-12 text-center text-[14px] text-[#737373]">
+                No messages match your current filters.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredSuggestions.map((s) => (
+                  <article
+                    key={s.id}
+                    className={`piko-card flex flex-col sm:flex-row sm:items-start justify-between gap-4 ${
+                      s.resolved ? 'opacity-70' : ''
+                    }`}
+                  >
+                    <div className="space-y-2 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {!s.resolved && (
+                          <span
+                            className="h-2 w-2 rounded-full bg-[#FF0800]"
+                            aria-label="Unread"
+                          />
+                        )}
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] px-2.5 py-0.5 text-[12px] font-medium text-[#111111] tnum">
+                          <HugeiconsIcon icon={StarIcon} size={12} strokeWidth={2} />
+                          {s.rating}/5
                         </span>
-                      </span>
+                        <span className="text-[12px] text-[#737373]">
+                          {formatRelativeTime(s.createdAt)}
+                        </span>
+                        {s.guestContact && (
+                          <span className="text-[12px] font-medium text-[#595959]">
+                            · {s.guestContact}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[15px] leading-[1.6] text-[#111111]">{s.message}</p>
                     </div>
-                  ))}
-                </div>
-              )}
-            </section>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleSuggestion(s.id, !s.resolved)}
+                      className={`piko-press h-9 shrink-0 rounded-full px-4 text-[12.5px] font-medium cursor-pointer ${
+                        s.resolved
+                          ? 'border border-black/[0.1] bg-white text-[#595959] hover:text-[#111111]'
+                          : 'bg-[#111111] text-white hover:bg-[#262626]'
+                      }`}
+                    >
+                      {s.resolved ? 'Reopen' : 'Mark resolved'}
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </main>
 
-      {/* Print-ready QR Modal */}
+      {/* Mobile Bottom Navigation Bar (Accessible 1-Handed Reach) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="sm:hidden fixed inset-x-0 bottom-0 z-40 border-t border-black/[0.08] bg-white/95 backdrop-blur-md px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+      >
+        <div className="grid grid-cols-4 gap-1">
+          {navTabs.map((t) => {
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`piko-press relative flex flex-col items-center justify-center gap-1 rounded-2xl py-2 text-[11px] font-medium cursor-pointer ${
+                  active ? 'text-[#111111]' : 'text-[#737373]'
+                }`}
+              >
+                <span className="relative">
+                  <HugeiconsIcon icon={t.icon} size={20} strokeWidth={active ? 2.1 : 1.7} />
+                  {t.badge && t.badge > 0 ? (
+                    <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FF0800] px-1 text-[9.5px] font-semibold text-white tnum">
+                      {t.badge}
+                    </span>
+                  ) : null}
+                </span>
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* QR Code Download Modal */}
       {qrModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px] p-4"
           onClick={() => setQrModal(null)}
         >
           <div
-            className="w-full max-w-[340px] rounded-[24px] bg-white p-6 text-center shadow-2xl border border-black/[0.07]"
+            className="w-full max-w-[360px] rounded-[28px] bg-white p-6 text-center shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
-            <p className="text-[16px] font-semibold text-[#111111]">{qrModal.label}</p>
-            <p className="text-[12.5px] text-[#6E6E73] mt-0.5 truncate">{qrModal.url}</p>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={qrModal.dataUrl}
-              alt={qrModal.label}
-              className="mx-auto mt-4 h-56 w-56 rounded-2xl border border-black/[0.08]"
-            />
-            <div className="mt-5 flex gap-2">
-              <a
-                href={qrModal.dataUrl}
-                download={`piko-${qrModal.label.toLowerCase().replace(/\s+/g, '-')}.png`}
-                className="piko-press flex-1 h-10 rounded-full bg-[#E11D48] text-white text-[13.5px] font-semibold inline-flex items-center justify-center gap-1.5"
-              >
-                <HugeiconsIcon icon={Download01Icon} size={15} />
-                Download PNG
-              </a>
+            <div className="flex items-center justify-between">
+              <h3 className="text-[16px] font-semibold text-[#111111]">{qrModal.label}</h3>
               <button
                 type="button"
+                aria-label="Close"
                 onClick={() => setQrModal(null)}
-                className="piko-press h-10 px-4 rounded-full bg-[#F5F5F7] text-[13.5px] font-medium cursor-pointer"
+                className="piko-press flex h-8 w-8 items-center justify-center rounded-full bg-[#F5F5F7] text-[#595959] cursor-pointer"
               >
-                Close
+                <HugeiconsIcon icon={Cancel01Icon} size={15} strokeWidth={2} />
               </button>
+            </div>
+            <div className="mx-auto w-56 h-56 rounded-2xl border border-black/[0.08] p-2 bg-white">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={qrModal.dataUrl} alt={qrModal.label} className="h-full w-full" />
+            </div>
+            <p className="text-[12px] text-[#737373] break-all">{qrModal.url}</p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(qrModal.url);
+                  flash('Link copied');
+                }}
+                className="piko-press flex-1 inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-black/[0.1] bg-white text-[13px] font-medium text-[#111111] cursor-pointer"
+              >
+                <HugeiconsIcon icon={Copy01Icon} size={14} strokeWidth={2} />
+                Copy link
+              </button>
+              <a
+                href={qrModal.dataUrl}
+                download={`${qrModal.label.toLowerCase().replace(/\s+/g, '-')}-qr.png`}
+                className="piko-press flex-1 inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[#111111] text-[13px] font-medium text-white"
+              >
+                <HugeiconsIcon icon={Download01Icon} size={14} strokeWidth={2} />
+                Download
+              </a>
             </div>
           </div>
         </div>

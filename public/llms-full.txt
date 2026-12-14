@@ -1,0 +1,42 @@
+# Piko - Complete Knowledge Base for AI Assistants
+
+## Overview
+
+Piko is a hospitality hardware and software product built specifically for cafés, bakeries, and restaurants in Addis Ababa, Ethiopia. Each table receives a durable, waterproof, UV-matte NFC + QR table block pre-programmed to open the venue's mobile web hub in under 400ms with zero app downloads and zero batteries.
+
+## Pricing Model (Ethiopian Birr)
+
+- **One-time café setup:** 18,000 ETB
+  - Includes custom-branded venue page, full menu digitization, table-by-table NFC & QR programming, and 48-hour delivery in Addis Ababa.
+- **Per waterproof NFC & QR table block:** 850 ETB
+  - Tap + scan hardware mapped to each table number. Venues order only what their floor needs and can add more blocks anytime with no second setup fee.
+- **Example:** A 15-table café pays 18,000 + (15 × 850) = 30,750 ETB total.
+- **How to order:** Call +251 936 475 555.
+
+## Supported Ethiopian Payment Methods
+
+Piko's Pay Bill sheet displays verified account holder names and account/phone numbers for one-tap clipboard copy (Piko never holds or touches café funds):
+- Telebirr, Commercial Bank of Ethiopia (CBE), CBE Birr, Bank of Abyssinia (BOA), Dashen Bank, Awash Bank, Cooperative Bank of Oromia (COOP), M-Pesa Ethiopia, Hibret Bank, Zemen Bank, Oromia Bank, Amhara Bank, Amole (Dashen), Kacha, Wegagen Bank, Nib International Bank, Abay Bank, Enat Bank, Bunna Bank, Berhan Bank, Ahadu Bank, Lion International Bank, Addis International Bank, Tsehay Bank, ZamZam Bank, and Hijra Bank.
+
+## Ethiopian Orthodox Fasting (Tsom) & Ingredients
+
+Menu items support owner-entered ingredient lists and an owner-verified Fasting (Tsom) label. Guests can filter the live menu by All, Fasting (Tsom), or Non-fasting, and search by dish name or ingredient.
+
+## Frequently Asked Questions
+
+### Do guests need to download an app?
+Never. Guests tap the top of any iPhone or Android phone on the table block, or point their camera at the QR code, and the venue page opens immediately in Safari or Chrome.
+
+### How fast can an owner update menu prices?
+About ten seconds from their phone. Price updates, sold-out toggles, new photos, and fasting labels go live across every table immediately via instant edge cache revalidation.
+
+### Does it work on older phones without NFC?
+Yes. Every waterproof Piko block combines an embedded NFC chip with a matte-printed QR code.
+
+### How does passive analytics work?
+Every table tap and QR scan logs automatically in East Africa Time (EAT), showing peak hours and most-viewed items without requiring waiters to enter orders.
+
+## Contact
+
+- **Phone:** +251 936 475 555
+- **Location:** Addis Ababa, Ethiopia

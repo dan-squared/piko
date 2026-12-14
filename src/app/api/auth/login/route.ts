@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import { db, ensureDbReady } from '@/db';
 import { users } from '@/db/schema';
-import { verifyPassword } from '@/lib/auth-crypto';
+import { verifyPassword, verifyPasswordDummy } from '@/lib/auth-crypto';
 import { createSession } from '@/lib/auth';
 import { checkRateLimit } from '@/lib/security';
 
@@ -14,8 +14,8 @@ const LoginSchema = z.object({
 
 export async function POST(req: Request) {
   try {
-    const ip = req.headers.get('x-forwarded-for') ?? 'local';
-    if (!checkRateLimit(`login:${ip}`, 20, 60_000)) {
+    const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local';
+    if (!checkRateLimit(`login:${ip}`, 10, 60_000)) {
       return NextResponse.json({ error: 'Too many attempts. Please wait a minute.' }, { status: 429 });
     }
 
@@ -29,7 +29,11 @@ export async function POST(req: Request) {
     const email = parsed.data.email.toLowerCase();
     const found = await db.select().from(users).where(eq(users.email, email)).limit(1);
     const user = found[0];
-    if (!user || !verifyPassword(parsed.data.password, user.passwordHash)) {
+    if (!user) {
+      verifyPasswordDummy(parsed.data.password);
+      return NextResponse.json({ error: 'Incorrect email or password.' }, { status: 401 });
+    }
+    if (!verifyPassword(parsed.data.password, user.passwordHash)) {
       return NextResponse.json({ error: 'Incorrect email or password.' }, { status: 401 });
     }
 

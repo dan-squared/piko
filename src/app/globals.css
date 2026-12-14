@@ -10,12 +10,12 @@
   --piko-ink: #111111;
   --piko-muted: #6e6e73;
   --piko-muted-2: #86868b;
-  --piko-red: #e11d48;
-  --piko-red-hover: #be123c;
-  --piko-red-soft: #fff1f2;
-  --piko-good: #15803d;
-  --piko-good-soft: #ecfdf3;
-  --piko-warn: #b45309;
+  --piko-red: #ff0800;
+  --piko-red-hover: #dc0700;
+  --piko-red-soft: #fff2f1;
+  --piko-good: #248a3d;
+  --piko-good-soft: #ebf9ef;
+  --piko-warn: #b25000;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
@@ -29,9 +29,16 @@ html {
   font-optical-sizing: auto;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   text-rendering: optimizeLegibility;
+  scrollbar-gutter: stable;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 body {
@@ -44,10 +51,85 @@ body {
 
 /* Tactile press feedback (Apple + Emil principles) */
 .piko-press {
-  transition: transform 150ms var(--ease-out), background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    transform 150ms var(--ease-out),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    opacity 150ms ease;
 }
 .piko-press:active {
   transform: scale(0.97);
+}
+.piko-press:focus-visible {
+  outline: 2px solid var(--piko-red);
+  outline-offset: 2px;
+}
+
+.piko-press-icon {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 140ms var(--ease-out), background-color 150ms ease, color 150ms ease;
+}
+.piko-press-icon:active {
+  transform: scale(0.93);
+}
+.piko-press-icon:focus-visible {
+  outline: 2px solid var(--piko-red);
+  outline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .piko-press-icon:hover {
+    background-color: #f5f5f7;
+  }
+}
+
+/* Red outline pill -> smooth red fill on fine-pointer hover (Emil mobile-native) */
+.piko-pill-outline {
+  border: 1px solid var(--piko-red);
+  color: var(--piko-red);
+  background-color: transparent;
+}
+@media (hover: hover) and (pointer: fine) {
+  .piko-pill-outline:hover {
+    background-color: var(--piko-red);
+    color: #ffffff;
+  }
+}
+.piko-pill-outline:active {
+  background-color: var(--piko-red);
+  color: #ffffff;
+  transform: scale(0.97);
+}
+
+/* Primary solid red pill */
+.piko-pill-solid {
+  border: 1px solid var(--piko-red);
+  background-color: var(--piko-red);
+  color: #ffffff;
+}
+@media (hover: hover) and (pointer: fine) {
+  .piko-pill-solid:hover {
+    background-color: var(--piko-red-hover);
+    border-color: var(--piko-red-hover);
+  }
+}
+
+/* Neutral hairline pill */
+.piko-pill-neutral {
+  border: 1px solid #e2e2e2;
+  background-color: #ffffff;
+  color: #171717;
+}
+@media (hover: hover) and (pointer: fine) {
+  .piko-pill-neutral:hover {
+    border-color: #171717;
+    background-color: #fafafa;
+  }
 }
 
 /* Tabular numbers for ETB prices, bank accounts, and analytics */
@@ -146,7 +228,7 @@ body {
 .piko-hbar-fill {
   position: absolute;
   inset: 0 auto 0 0;
-  background: rgba(225, 29, 72, 0.1);
+  background: rgba(17, 17, 17, 0.07);
   border-radius: 10px;
   pointer-events: none;
   transition: width 500ms var(--ease-out);
@@ -209,26 +291,27 @@ body {
 }
 
 .piko-heat-cell[data-level="1"] {
-  background: #ffe4e6;
+  background: #e4e4e7;
 }
 .piko-heat-cell[data-level="2"] {
-  background: #fda4af;
+  background: #a1a1aa;
 }
 .piko-heat-cell[data-level="3"] {
-  background: #f43f5e;
+  background: #52525b;
 }
 .piko-heat-cell[data-level="4"] {
-  background: #e11d48;
+  background: #18181b;
 }
 .piko-heat-cell[data-peak="true"] {
-  box-shadow: 0 0 0 1.5px #111111;
+  background: #ff0800;
+  box-shadow: 0 0 0 1.5px #ff0800;
 }
 
-/* Interactive Stacked Bars (Orbe pattern adapted to Piko White + Red) */
+/* Interactive Stacked Bars (Calm Monochrome + Subtle Red Alert) */
 .stb {
-  --stb-c1: #e11d48; /* NFC Taps */
-  --stb-c2: #18181b; /* QR Scans */
-  --stb-alert: #fda4af;
+  --stb-c1: #111111; /* NFC Taps */
+  --stb-c2: #a1a1aa; /* QR Scans */
+  --stb-alert: #ff0800;
   --stb-slab: #ffffff;
   position: relative;
   user-select: none;
@@ -519,8 +602,13 @@ body {
   [data-vaul-drawer],
   [data-vaul-overlay],
   .piko-press,
+  .piko-press-icon,
   .stb-bar,
   .piko-dd-menu {
-    transition: opacity 180ms ease !important;
+    transition: opacity 160ms ease, background-color 160ms ease, color 160ms ease !important;
+  }
+  .piko-press:active,
+  .piko-press-icon:active {
+    transform: none !important;
   }
 }

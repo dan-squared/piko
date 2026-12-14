@@ -1,0 +1,26 @@
+# Piko
+
+> Piko builds waterproof NFC and QR table blocks connected to ultra-fast venue pages for specialty cafés and restaurants in Addis Ababa, Ethiopia. Guests tap or scan at the table to view live menu prices, filter Ethiopian Orthodox fasting (Tsom) dishes, connect to Wi-Fi, copy verified Ethiopian bank or Telebirr accounts, leave a Google review, or send private feedback to the owner.
+
+## Quick Facts
+
+- **Product Name:** Piko
+- **Tagline:** Piko - Tap. Menu. Pay.
+- **Service Area:** Addis Ababa, Ethiopia (48-hour delivery & installation)
+- **Order Phone:** +251 936 475 555
+- **Pricing (ETB):** 18,000 ETB one-time café setup + 850 ETB per waterproof NFC & QR table block
+- **Guest Requirements:** Works on every iPhone and Android browser, zero app downloads, zero batteries
+
+## Core Features
+
+- **Inflation-Proof Live Menus:** Café owners edit prices, upload dish photos, list ingredients, or mark items sold out from their phone in 10 seconds with instant updates across every table.
+- **Ethiopian Orthodox Fasting (Tsom) Filtering:** Owners label fasting-friendly dishes and list ingredients so guests can filter Fasting (Tsom) vs Non-fasting items in one tap.
+- **One-Tap Ethiopian Pay Bill:** Supports Telebirr, Commercial Bank of Ethiopia (CBE), CBE Birr, Bank of Abyssinia (BOA), Dashen Bank, Awash Bank, Cooperative Bank of Oromia (COOP), Hibret Bank, Zemen Bank, and 15+ other Ethiopian banks with one-tap verified account copy.
+- **One-Tap Wi-Fi & Google Reviews:** Guests copy Wi-Fi passwords in one tap and open the café's Google Review link directly from their table.
+- **Private Suggestion Box & Passive Analytics:** Private feedback goes straight to the owner's inbox instead of public review sites, while every tap tracks East Africa Time (EAT) peak hours automatically with zero staff effort.
+
+## Key Resources
+
+- [Homepage](https://piko.et/): Product overview, specifications, interactive ETB pricing calculator, and FAQs.
+- [Full AI Knowledge Base](https://piko.et/llms-full.txt): Detailed product specifications, pricing breakdown, and FAQ answers for AI assistants.
+- [Sitemap](https://piko.et/sitemap.xml): XML sitemap of indexable public pages.

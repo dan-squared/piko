@@ -1,49 +1,47 @@
 import { NextResponse } from 'next/server';
-import { eq } from 'drizzle-orm';
 import { db, ensureDbReady } from '@/db';
-import { tableTags, venues, events } from '@/db/schema';
+import { events } from '@/db/schema';
+import { getCachedTagLookup } from '@/lib/venue-cache';
+import { checkRateLimit } from '@/lib/security';
 import { newId } from '@/db/seed';
 
 export async function GET(
   req: Request,
   context: { params: Promise<{ code: string }> }
 ) {
-  await ensureDbReady();
   const { code } = await context.params;
   const cleanCode = code.trim();
   const url = new URL(req.url);
   const srcParam = url.searchParams.get('src');
   const source = srcParam === 'qr' ? 'qr' : 'nfc';
 
-  const found = await db
-    .select({
-      tagId: tableTags.id,
-      active: tableTags.active,
-      venueId: venues.id,
-      slug: venues.slug,
-    })
-    .from(tableTags)
-    .innerJoin(venues, eq(tableTags.venueId, venues.id))
-    .where(eq(tableTags.code, cleanCode))
-    .limit(1);
-
-  const hit = found[0];
+  // Cached tag lookup: 0 DB reads under high concurrency
+  const hit = await getCachedTagLookup(cleanCode);
   if (!hit || !hit.active) {
     return NextResponse.redirect(new URL('/', req.url), 302);
   }
 
-  // Passive scan logging — zero waiter effort
-  await db.insert(events).values({
-    id: newId('evt'),
-    venueId: hit.venueId,
-    tagId: hit.tagId,
-    eventType: 'tap_scan',
-    source,
-    createdAt: Date.now(),
-  });
+  // Deduplicate rapid repeat refreshes from same IP on the same tag to protect free-tier DB writes
+  const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local';
+  if (checkRateLimit(`tap:${ip}:${cleanCode}`, 4, 30_000)) {
+    await ensureDbReady();
+    await db
+      .insert(events)
+      .values({
+        id: newId('evt'),
+        venueId: hit.venueId,
+        tagId: hit.tagId,
+        eventType: 'tap_scan',
+        source,
+        createdAt: Date.now(),
+      })
+      .catch(() => {});
+  }
 
-  return NextResponse.redirect(
+  const res = NextResponse.redirect(
     new URL(`/v/${hit.slug}?t=${encodeURIComponent(cleanCode)}&src=${source}`, req.url),
     302
   );
+  res.headers.set('Cache-Control', 'no-store');
+  return res;
 }

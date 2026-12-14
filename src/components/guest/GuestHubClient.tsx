@@ -7,21 +7,21 @@ import { motion } from 'framer-motion';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
   ArrowRight01Icon,
+  ArrowUpRight01Icon,
   Cancel01Icon,
   CheckmarkCircle02Icon,
   Coffee01Icon,
   Copy01Icon,
   CreditCardIcon,
-  InstagramIcon,
-  Location01Icon,
-  Message01Icon,
+  MessageSquareIcon,
   Search01Icon,
   SmartPhone01Icon,
   StarIcon,
-  TiktokIcon,
-  Wifi01Icon,
+  Wifi02Icon,
 } from '@hugeicons/core-free-icons';
 import { PikoMark } from '@/components/PikoMark';
+import { BankLogo, SocialBrandIcon } from '@/components/BrandIcons';
+import { getBankMeta, type SocialPlatform } from '@/lib/ethiopia';
 
 export interface GuestVenueData {
   venue: {
@@ -36,6 +36,9 @@ export interface GuestVenueData {
     wifiPassword: string;
     instagramUrl: string;
     tiktokUrl: string;
+    facebookUrl?: string;
+    websiteUrl?: string;
+    googleReviewUrl?: string;
     mapsUrl: string;
     phone: string;
   };
@@ -45,6 +48,8 @@ export interface GuestVenueData {
     categoryId: string;
     name: string;
     description: string;
+    ingredients?: string;
+    fasting?: number;
     priceEtb: number;
     imageUrl: string;
     available: number;
@@ -64,15 +69,6 @@ export interface GuestVenueData {
 }
 
 type SheetKind = null | 'menu' | 'pay' | 'wifi' | 'suggestion';
-
-const PROVIDER_META: Record<string, { short: string; bg: string; fg: string }> = {
-  telebirr: { short: 'TB', bg: '#E6F4EA', fg: '#137333' },
-  cbe: { short: 'CBE', bg: '#F3E8FF', fg: '#6B21A8' },
-  boa: { short: 'BOA', bg: '#FEF3C7', fg: '#B45309' },
-  dashen: { short: 'DB', bg: '#DBEAFE', fg: '#1D4ED8' },
-  awash: { short: 'AW', bg: '#E0F2FE', fg: '#0369A1' },
-  other: { short: 'ET', bg: '#F3F4F6', fg: '#374151' },
-};
 
 async function copyToClipboard(text: string): Promise<boolean> {
   try {
@@ -102,10 +98,12 @@ function fmtEtb(amount: number): string {
 
 export function GuestHubClient({ data }: { data: GuestVenueData }) {
   const { venue, categories, items, paymentMethods, tableLabel, tagCode, source = 'direct' } = data;
-  const accent = venue.accentColor || '#E11D48';
+  const accent = venue.accentColor || '#111111';
+  const reviewHref = venue.googleReviewUrl || venue.mapsUrl || '';
 
   const [sheet, setSheet] = useState<SheetKind>(null);
   const [activeCat, setActiveCat] = useState<string>('all');
+  const [dietFilter, setDietFilter] = useState<'all' | 'fasting' | 'non_fasting'>('all');
   const [search, setSearch] = useState('');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -118,6 +116,7 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
   const [submitted, setSubmitted] = useState(false);
   const [sugError, setSugError] = useState('');
 
+  // Zero-blocking analytics using sendBeacon with keepalive fallback
   const track = useCallback(
     (
       eventType:
@@ -126,20 +125,29 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
         | 'pay_open'
         | 'pay_copy'
         | 'wifi_open'
-        | 'wifi_copy',
+        | 'wifi_copy'
+        | 'review_click',
       extra?: { itemId?: string; meta?: string }
     ) => {
+      const payload = JSON.stringify({
+        venueId: venue.id,
+        tagCode: tagCode ?? undefined,
+        eventType,
+        source,
+        itemId: extra?.itemId,
+        meta: extra?.meta,
+      });
+
+      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        const blob = new Blob([payload], { type: 'application/json' });
+        if (navigator.sendBeacon('/api/track', blob)) return;
+      }
+
       fetch('/api/track', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          venueId: venue.id,
-          tagCode: tagCode ?? undefined,
-          eventType,
-          source,
-          itemId: extra?.itemId,
-          meta: extra?.meta,
-        }),
+        body: payload,
+        keepalive: true,
       }).catch(() => {});
     },
     [venue.id, tagCode, source]
@@ -162,7 +170,12 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
     }
   };
 
-  const handleCopy = async (key: string, text: string, trackType: 'pay_copy' | 'wifi_copy', meta?: string) => {
+  const handleCopy = async (
+    key: string,
+    text: string,
+    trackType: 'pay_copy' | 'wifi_copy',
+    meta?: string
+  ) => {
     const ok = await copyToClipboard(text);
     if (ok) {
       setCopiedKey(key);
@@ -180,13 +193,23 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     return items.filter((it) => {
-      if (activeCat !== 'all' && it.categoryId !== activeCat) return false;
-      if (q && !it.name.toLowerCase().includes(q) && !it.description.toLowerCase().includes(q)) {
+      if (activeCat === 'popular' && !it.popular) return false;
+      if (activeCat !== 'all' && activeCat !== 'popular' && it.categoryId !== activeCat) {
+        return false;
+      }
+      if (dietFilter === 'fasting' && !it.fasting) return false;
+      if (dietFilter === 'non_fasting' && Boolean(it.fasting)) return false;
+      if (
+        q &&
+        !it.name.toLowerCase().includes(q) &&
+        !it.description.toLowerCase().includes(q) &&
+        !(it.ingredients ?? '').toLowerCase().includes(q)
+      ) {
         return false;
       }
       return true;
     });
-  }, [items, activeCat, search]);
+  }, [items, activeCat, dietFilter, search]);
 
   const selectedItem = useMemo(
     () => items.find((i) => i.id === selectedItemId) ?? null,
@@ -234,136 +257,142 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
     }
   };
 
+  const socialLinks = [
+    venue.instagramUrl
+      ? { label: 'Instagram', href: venue.instagramUrl, platform: 'instagram' as SocialPlatform }
+      : null,
+    venue.tiktokUrl
+      ? { label: 'TikTok', href: venue.tiktokUrl, platform: 'tiktok' as SocialPlatform }
+      : null,
+    venue.facebookUrl
+      ? { label: 'Facebook', href: venue.facebookUrl, platform: 'facebook' as SocialPlatform }
+      : null,
+    venue.websiteUrl
+      ? { label: 'Website', href: venue.websiteUrl, platform: 'website' as SocialPlatform }
+      : null,
+  ].filter(Boolean) as Array<{
+    label: string;
+    href: string;
+    platform: SocialPlatform;
+  }>;
+
   return (
     <div
-      className="min-h-[100dvh] bg-[#F5F5F7] flex flex-col items-center justify-start sm:py-8 sm:px-4"
+      className="min-h-[100svh] overflow-x-clip bg-[#F5F5F7] flex flex-col items-center justify-start sm:py-8 sm:px-4"
       vaul-drawer-wrapper=""
     >
-      {/* Mobile-first native card container */}
-      <main className="w-full max-w-[430px] min-h-[100dvh] sm:min-h-[820px] bg-white sm:rounded-[38px] sm:border sm:border-black/[0.07] sm:shadow-[0_24px_60px_-20px_rgba(0,0,0,0.14)] overflow-hidden flex flex-col relative">
+      {/* Mobile-first native card container — fits 1 viewport with zero scroll */}
+      <main className="w-full max-w-[430px] h-[100svh] sm:h-auto sm:min-h-[780px] bg-white sm:rounded-[38px] sm:border sm:border-black/[0.07] sm:shadow-[0_24px_60px_-20px_rgba(0,0,0,0.12)] overflow-hidden flex flex-col relative">
         {/* Top Cover Photo */}
-        <div className="relative h-[220px] w-full bg-[#18181B] overflow-hidden shrink-0">
+        <div className="relative h-[170px] sm:h-[205px] w-full bg-[#4A1D0B] overflow-hidden shrink-0">
           {venue.coverUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={venue.coverUrl}
               alt={venue.name}
-              className="h-full w-full object-cover"
+              decoding="sync"
+              fetchPriority="high"
+              className="block h-full w-full object-cover object-center"
             />
           ) : (
-            <div
-              className="h-full w-full"
-              style={{
-                background: `linear-gradient(135deg, ${accent}, #18181B)`,
-              }}
-            />
+            <div className="h-full w-full bg-[#E5E7E6]" />
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/10 to-black/20" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-black/20" />
 
           {/* Floating top table pill */}
-          <div className="absolute top-4 left-4 right-4 flex items-center justify-between">
-            {tableLabel ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/85 backdrop-blur-md px-3 py-1 text-[12px] font-medium text-[#111111] shadow-sm">
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: accent }}
-                />
-                {tableLabel}
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/85 backdrop-blur-md px-3 py-1 text-[12px] font-medium text-[#111111] shadow-sm">
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: accent }}
-                />
-                Instant Table Hub
-              </span>
-            )}
+          <div className="absolute top-3.5 left-4 right-4 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/92 backdrop-blur-md px-3 py-1 text-[12px] font-medium text-[#111111] shadow-sm">
+              <span
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ backgroundColor: accent }}
+              />
+              {tableLabel || 'Instant Table Hub'}
+            </span>
             <Link
               href="/dashboard"
-              className="rounded-full bg-black/45 backdrop-blur-md px-3 py-1 text-[12px] font-medium text-white hover:bg-black/60 transition-colors"
+              className="piko-press rounded-full bg-black/50 backdrop-blur-md px-3 py-1 text-[12px] font-medium text-white hover:bg-black/65 transition-[background-color] duration-150"
             >
               Owner
             </Link>
           </div>
         </div>
 
-        {/* Overlapping Brand Header */}
-        <div className="px-5 -mt-10 relative z-10 flex flex-col">
-          <div className="flex items-end gap-3.5">
-            <div className="h-[74px] w-[74px] rounded-[22px] bg-white p-1 shadow-[0_6px_20px_-6px_rgba(0,0,0,0.22)] border border-black/[0.06] shrink-0">
+        {/* Clean White Brand Header */}
+        <div className="px-5 pt-4 relative z-10 flex flex-col flex-1">
+          <div className="flex items-center gap-3">
+            <div className="h-12 w-12 rounded-[16px] bg-white p-0.5 border border-black/[0.08] shadow-sm shrink-0">
               {venue.logoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={venue.logoUrl}
                   alt={venue.name}
-                  className="h-full w-full rounded-[17px] object-cover"
+                  className="h-full w-full rounded-[13px] object-cover"
                 />
               ) : (
                 <div
-                  className="h-full w-full rounded-[17px] flex items-center justify-center text-white font-semibold text-[22px] tracking-[-0.03em]"
+                  className="h-full w-full rounded-[13px] flex items-center justify-center text-white font-semibold text-[16px] tracking-[-0.03em]"
                   style={{ backgroundColor: accent }}
                 >
                   {initials}
                 </div>
               )}
             </div>
-            <div className="pb-1 min-w-0">
-              <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[#111111] leading-tight truncate">
+            <div className="min-w-0">
+              <h1 className="text-[20px] font-semibold tracking-[-0.03em] text-[#111111] leading-tight truncate">
                 {venue.name}
               </h1>
-              <p className="text-[13.5px] text-[#6E6E73] leading-snug mt-0.5 truncate">
+              <p className="text-[13px] text-[#595959] leading-snug mt-0.5 truncate">
                 {venue.tagline}
               </p>
             </div>
           </div>
 
-          {/* Primary Action Hero Button — View Menu */}
+          {/* Primary Action Button — Full Rounded Pill */}
           <button
             type="button"
             onClick={() => openSheet('menu')}
-            className="piko-press mt-6 w-full h-[54px] rounded-[18px] text-white font-semibold text-[15.5px] tracking-[-0.01em] flex items-center justify-between px-5 shadow-[0_10px_24px_-10px_rgba(225,29,72,0.55)] cursor-pointer"
+            className="piko-press mt-4 w-full h-[48px] rounded-full text-white font-medium text-[15px] tracking-[-0.015em] flex items-center justify-between px-5 cursor-pointer"
             style={{ backgroundColor: accent }}
           >
-            <span className="inline-flex items-center gap-3">
-              <HugeiconsIcon icon={Coffee01Icon} size={20} strokeWidth={2} />
+            <span className="inline-flex items-center gap-2.5">
+              <HugeiconsIcon icon={Coffee01Icon} size={18} strokeWidth={1.9} />
               View Live Menu
             </span>
-            <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-white/90">
+            <span className="inline-flex items-center gap-1.5 text-[13px] font-normal text-white/90 tnum">
               {items.filter((i) => i.available).length} items
-              <HugeiconsIcon icon={ArrowRight01Icon} size={17} strokeWidth={2} />
+              <HugeiconsIcon icon={ArrowRight01Icon} size={16} strokeWidth={2} />
             </span>
           </button>
 
-          {/* Grouped iOS-style Action List (Matching Reference Images 1 & 5) */}
-          <div className="mt-5">
-            <p className="text-[12px] font-medium text-[#86868B] px-1 mb-2">
+          {/* Grouped Monochrome Table Essentials */}
+          <div className="mt-4">
+            <p className="text-[11.5px] font-medium text-[#737373] px-1 mb-1.5">
               Table essentials
             </p>
             <div className="ios-group divide-y divide-black/[0.06] overflow-hidden">
               <button
                 type="button"
                 onClick={() => openSheet('pay')}
-                className="piko-press w-full px-4 py-3.5 flex items-center gap-3.5 text-left hover:bg-[#FAFAFA] cursor-pointer"
+                className="piko-press w-full px-3.5 py-2.5 flex items-center gap-3 text-left hover:bg-[#FAFAFA] cursor-pointer"
               >
-                <span className="h-10 w-10 rounded-[13px] bg-rose-50 text-[#E11D48] flex items-center justify-center shrink-0">
-                  <HugeiconsIcon icon={CreditCardIcon} size={20} strokeWidth={1.9} />
+                <span className="h-9 w-9 rounded-full bg-[#F5F5F7] text-[#111111] flex items-center justify-center shrink-0">
+                  <HugeiconsIcon icon={CreditCardIcon} size={18} strokeWidth={1.8} />
                 </span>
                 <span className="flex-1 min-w-0">
-                  <span className="block text-[15px] font-semibold text-[#111111] tracking-[-0.015em]">
+                  <span className="block text-[14.5px] font-medium text-[#111111] tracking-[-0.015em]">
                     Pay Bill
                   </span>
-                  <span className="block text-[12.5px] text-[#6E6E73] truncate">
+                  <span className="block text-[12.5px] text-[#595959] truncate">
                     {paymentMethods.length > 0
-                      ? paymentMethods.map((p) => p.label.split(' ')[0]).join(' · ')
+                      ? paymentMethods.map((p) => getBankMeta(p.provider).short).join(' · ')
                       : 'Copy Telebirr or bank account'}
                   </span>
                 </span>
                 <HugeiconsIcon
                   icon={ArrowRight01Icon}
-                  size={18}
+                  size={16}
                   strokeWidth={1.8}
-                  className="text-[#C7C7CC] shrink-0"
+                  className="text-[#A1A1AA] shrink-0"
                 />
               </button>
 
@@ -371,24 +400,24 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
                 <button
                   type="button"
                   onClick={() => openSheet('wifi')}
-                  className="piko-press w-full px-4 py-3.5 flex items-center gap-3.5 text-left hover:bg-[#FAFAFA] cursor-pointer"
+                  className="piko-press w-full px-3.5 py-2.5 flex items-center gap-3 text-left hover:bg-[#FAFAFA] cursor-pointer"
                 >
-                  <span className="h-10 w-10 rounded-[13px] bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-                    <HugeiconsIcon icon={Wifi01Icon} size={20} strokeWidth={1.9} />
+                  <span className="h-9 w-9 rounded-full bg-[#F5F5F7] text-[#111111] flex items-center justify-center shrink-0">
+                    <HugeiconsIcon icon={Wifi02Icon} size={18} strokeWidth={1.8} />
                   </span>
                   <span className="flex-1 min-w-0">
-                    <span className="block text-[15px] font-semibold text-[#111111] tracking-[-0.015em]">
+                    <span className="block text-[14.5px] font-medium text-[#111111] tracking-[-0.015em]">
                       Connect to Wi-Fi
                     </span>
-                    <span className="block text-[12.5px] text-[#6E6E73] truncate">
+                    <span className="block text-[12.5px] text-[#595959] truncate">
                       {venue.wifiSsid} · One-tap copy password
                     </span>
                   </span>
                   <HugeiconsIcon
                     icon={ArrowRight01Icon}
-                    size={18}
+                    size={16}
                     strokeWidth={1.8}
-                    className="text-[#C7C7CC] shrink-0"
+                    className="text-[#A1A1AA] shrink-0"
                   />
                 </button>
               )}
@@ -396,141 +425,93 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
               <button
                 type="button"
                 onClick={() => openSheet('suggestion')}
-                className="piko-press w-full px-4 py-3.5 flex items-center gap-3.5 text-left hover:bg-[#FAFAFA] cursor-pointer"
+                className="piko-press w-full px-3.5 py-2.5 flex items-center gap-3 text-left hover:bg-[#FAFAFA] cursor-pointer"
               >
-                <span className="h-10 w-10 rounded-[13px] bg-zinc-100 text-[#111111] flex items-center justify-center shrink-0">
-                  <HugeiconsIcon icon={Message01Icon} size={20} strokeWidth={1.9} />
+                <span className="h-9 w-9 rounded-full bg-[#F5F5F7] text-[#111111] flex items-center justify-center shrink-0">
+                  <HugeiconsIcon icon={MessageSquareIcon} size={18} strokeWidth={1.8} />
                 </span>
                 <span className="flex-1 min-w-0">
-                  <span className="block text-[15px] font-semibold text-[#111111] tracking-[-0.015em]">
+                  <span className="block text-[14.5px] font-medium text-[#111111] tracking-[-0.015em]">
                     Suggestion Box
                   </span>
-                  <span className="block text-[12.5px] text-[#6E6E73] truncate">
+                  <span className="block text-[12.5px] text-[#595959] truncate">
                     Message the owner privately
                   </span>
                 </span>
                 <HugeiconsIcon
                   icon={ArrowRight01Icon}
-                  size={18}
+                  size={16}
                   strokeWidth={1.8}
-                  className="text-[#C7C7CC] shrink-0"
+                  className="text-[#A1A1AA] shrink-0"
                 />
               </button>
+
+              {reviewHref && (
+                <a
+                  href={reviewHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => track('review_click')}
+                  className="piko-press w-full px-3.5 py-2.5 flex items-center gap-3 text-left hover:bg-[#FAFAFA]"
+                >
+                  <span className="h-9 w-9 rounded-full bg-[#F5F5F7] text-[#111111] flex items-center justify-center shrink-0">
+                    <HugeiconsIcon icon={StarIcon} size={18} strokeWidth={1.8} />
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[14.5px] font-medium text-[#111111] tracking-[-0.015em]">
+                      Leave a Google Review
+                    </span>
+                    <span className="block text-[12.5px] text-[#595959] truncate">
+                      Share your experience on Google
+                    </span>
+                  </span>
+                  <HugeiconsIcon
+                    icon={ArrowUpRight01Icon}
+                    size={16}
+                    strokeWidth={1.8}
+                    className="text-[#A1A1AA] shrink-0"
+                  />
+                </a>
+              )}
             </div>
           </div>
 
-          {/* Popular Highlights Preview */}
-          {items.some((i) => i.popular && i.available) && (
-            <div className="mt-6">
-              <div className="flex items-center justify-between px-1 mb-2.5">
-                <p className="text-[12px] font-medium text-[#86868B]">Popular right now</p>
-                <button
-                  type="button"
-                  onClick={() => openSheet('menu')}
-                  className="text-[12.5px] font-medium cursor-pointer"
-                  style={{ color: accent }}
-                >
-                  See all
-                </button>
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                {items
-                  .filter((i) => i.popular && i.available)
-                  .slice(0, 2)
-                  .map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedItemId(item.id);
-                        openSheet('menu');
-                        track('item_click', { itemId: item.id });
-                      }}
-                      className="piko-press text-left rounded-[18px] border border-black/[0.06] bg-white p-2 shadow-[0_2px_10px_-6px_rgba(0,0,0,0.08)] cursor-pointer"
-                    >
-                      <div className="h-24 w-full rounded-[13px] bg-[#F5F5F7] overflow-hidden">
-                        {item.imageUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={item.imageUrl}
-                            alt={item.name}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : null}
-                      </div>
-                      <p className="mt-2 px-1 text-[13.5px] font-semibold text-[#111111] truncate tracking-[-0.01em]">
-                        {item.name}
-                      </p>
-                      <p className="px-1 text-[12.5px] font-medium text-[#6E6E73] tnum">
-                        {fmtEtb(item.priceEtb)}
-                      </p>
-                    </button>
-                  ))}
-              </div>
-            </div>
-          )}
-
-          {/* Socials Row */}
-          {(venue.instagramUrl || venue.tiktokUrl || venue.mapsUrl) && (
-            <div className="mt-6 flex items-center justify-center gap-2.5">
-              {venue.instagramUrl && (
+          {/* Official Brand Socials Row */}
+          {socialLinks.length > 0 && (
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              {socialLinks.map((soc) => (
                 <a
-                  href={venue.instagramUrl}
+                  key={soc.label}
+                  href={soc.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label="Instagram"
-                  className="piko-press h-10 px-3.5 rounded-full bg-[#F5F5F7] text-[#111111] inline-flex items-center gap-1.5 text-[13px] font-medium hover:bg-[#ECEEF1]"
+                  aria-label={soc.label}
+                  className="piko-press h-9 px-3.5 rounded-full bg-[#F5F5F7] text-[#111111] inline-flex items-center gap-2 text-[13px] font-medium hover:bg-[#ECEEF1]"
                 >
-                  <HugeiconsIcon icon={InstagramIcon} size={16} strokeWidth={1.8} />
-                  Instagram
+                  <SocialBrandIcon platform={soc.platform} size={16} />
+                  {soc.label}
                 </a>
-              )}
-              {venue.tiktokUrl && (
-                <a
-                  href={venue.tiktokUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="TikTok"
-                  className="piko-press h-10 px-3.5 rounded-full bg-[#F5F5F7] text-[#111111] inline-flex items-center gap-1.5 text-[13px] font-medium hover:bg-[#ECEEF1]"
-                >
-                  <HugeiconsIcon icon={TiktokIcon} size={16} strokeWidth={1.8} />
-                  TikTok
-                </a>
-              )}
-              {venue.mapsUrl && (
-                <a
-                  href={venue.mapsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Google Maps"
-                  className="piko-press h-10 px-3.5 rounded-full bg-[#F5F5F7] text-[#111111] inline-flex items-center gap-1.5 text-[13px] font-medium hover:bg-[#ECEEF1]"
-                >
-                  <HugeiconsIcon icon={Location01Icon} size={16} strokeWidth={1.8} />
-                  Maps
-                </a>
-              )}
+              ))}
             </div>
           )}
         </div>
 
         {/* Powered by Piko Footer */}
-        <footer className="mt-auto pt-8 pb-6 flex items-center justify-center">
+        <footer className="mt-auto pt-3 pb-4 flex items-center justify-center">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-[#ECEEF1] transition-colors text-[12px] text-[#6E6E73]"
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-[#ECEEF1] transition-[background-color] duration-150 text-[12px] text-[#595959]"
           >
             <span>Powered by</span>
-            <PikoMark size={16} showWordmark={false} />
-            <span className="font-semibold text-[#111111]">Piko</span>
+            <PikoMark size={14} showWordmark={false} />
+            <span className="font-medium text-[#111111]">Piko</span>
           </Link>
         </footer>
       </main>
 
       {/* =====================================================================
-          iOS-Grade Spring Bottom Sheets (Vaul — matches Reference Images 1-3)
+          1. PAY BILL SHEET
          ===================================================================== */}
-
-      {/* 1. PAY BILL SHEET */}
       <Drawer.Root
         open={sheet === 'pay'}
         onOpenChange={(o) => {
@@ -547,7 +528,7 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
                 <Drawer.Title className="text-[19px] font-semibold tracking-[-0.025em] text-[#111111]">
                   Pay Bill
                 </Drawer.Title>
-                <p className="text-[13px] text-[#6E6E73] mt-0.5">
+                <p className="text-[13px] text-[#595959] mt-0.5">
                   Copy an account number into Telebirr or your bank app.
                 </p>
               </div>
@@ -563,28 +544,22 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
 
             <div className="px-5 pb-8 pt-1 overflow-y-auto space-y-3">
               {paymentMethods.length === 0 ? (
-                <div className="ios-group p-6 text-center text-[14px] text-[#6E6E73]">
+                <div className="ios-group p-6 text-center text-[14px] text-[#595959]">
                   No payment accounts added yet.
                 </div>
               ) : (
                 paymentMethods.map((pm) => {
-                  const style = PROVIDER_META[pm.provider] ?? PROVIDER_META.other;
                   const isCopied = copiedKey === pm.id;
                   return (
                     <div key={pm.id} className="ios-group p-4">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0">
-                          <span
-                            className="h-10 w-10 rounded-[12px] flex items-center justify-center text-[12px] font-bold shrink-0"
-                            style={{ backgroundColor: style.bg, color: style.fg }}
-                          >
-                            {style.short}
-                          </span>
+                          <BankLogo provider={pm.provider} size={42} />
                           <div className="min-w-0">
                             <p className="text-[15px] font-semibold text-[#111111] tracking-[-0.015em] truncate">
                               {pm.label}
                             </p>
-                            <p className="text-[12px] font-medium text-[#6E6E73] uppercase tracking-[0.02em] truncate">
+                            <p className="text-[12px] font-medium text-[#595959] uppercase tracking-[0.02em] truncate">
                               {pm.accountName}
                             </p>
                           </div>
@@ -594,43 +569,32 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
                           onClick={() =>
                             handleCopy(pm.id, pm.accountNumber, 'pay_copy', pm.provider)
                           }
-                          className="piko-press h-9 px-3.5 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                          className="piko-press h-9 px-4 rounded-full text-[13px] font-medium inline-flex items-center gap-1.5 shrink-0 cursor-pointer text-white"
                           style={{
-                            backgroundColor: isCopied ? '#15803D' : '#111111',
-                            color: '#FFFFFF',
+                            backgroundColor: isCopied ? '#1D1D1F' : accent,
                           }}
                         >
                           <HugeiconsIcon
                             icon={isCopied ? CheckmarkCircle02Icon : Copy01Icon}
                             size={15}
                             strokeWidth={2}
+                            className={isCopied ? 'text-[#34C759]' : ''}
                           />
                           {isCopied ? 'Copied' : 'Copy'}
                         </button>
                       </div>
 
                       <div className="mt-3 pt-3 border-t border-black/[0.06] flex items-center justify-between">
-                        <span className="text-[12px] text-[#86868B]">Account / Phone</span>
+                        <span className="text-[12.5px] text-[#737373]">Account / Phone</span>
                         <span className="text-[16px] font-semibold text-[#111111] tnum tracking-[0.01em]">
                           {pm.accountNumber}
                         </span>
                       </div>
-
-                      {pm.qrImageUrl && (
-                        <div className="mt-3 pt-3 border-t border-black/[0.06] flex justify-center">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={pm.qrImageUrl}
-                            alt={`${pm.label} QR`}
-                            className="h-44 w-44 rounded-xl object-contain border border-black/[0.06] bg-white p-2"
-                          />
-                        </div>
-                      )}
                     </div>
                   );
                 })
               )}
-              <p className="text-center text-[12px] text-[#86868B] pt-1">
+              <p className="text-center text-[12px] text-[#737373] pt-1">
                 Verify the account holder name above before confirming transfer.
               </p>
             </div>
@@ -638,7 +602,9 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
         </Drawer.Portal>
       </Drawer.Root>
 
-      {/* 2. WI-FI SHEET (Matches Reference Image 2 centered card aesthetic) */}
+      {/* =====================================================================
+          2. WI-FI SHEET
+         ===================================================================== */}
       <Drawer.Root
         open={sheet === 'wifi'}
         onOpenChange={(o) => {
@@ -655,25 +621,25 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
                 type="button"
                 aria-label="Close"
                 onClick={() => setSheet(null)}
-                className="piko-press h-8 w-8 rounded-full bg-[#F5F5F7] flex items-center justify-center text-[#6E6E73] cursor-pointer"
+                className="piko-press h-8 w-8 rounded-full bg-[#F5F5F7] flex items-center justify-center text-[#595959] cursor-pointer"
               >
                 <HugeiconsIcon icon={Cancel01Icon} size={15} strokeWidth={2.2} />
               </button>
             </div>
 
             <div className="flex flex-col items-center text-center -mt-2">
-              <span className="h-14 w-14 rounded-[18px] bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                <HugeiconsIcon icon={Wifi01Icon} size={28} strokeWidth={2} />
+              <span className="h-14 w-14 rounded-full bg-[#F5F5F7] text-[#111111] flex items-center justify-center">
+                <HugeiconsIcon icon={Wifi02Icon} size={26} strokeWidth={1.9} />
               </span>
               <Drawer.Title className="mt-4 text-[22px] font-semibold tracking-[-0.03em] text-[#111111]">
                 {venue.wifiSsid}
               </Drawer.Title>
-              <p className="mt-1 text-[14px] text-[#6E6E73]">
+              <p className="mt-1 text-[14px] text-[#595959]">
                 Guest Wi-Fi · Tap below to copy the password
               </p>
 
-              <div className="mt-5 w-full rounded-[16px] border border-black/[0.08] bg-[#FAFAFA] px-4 py-3.5 flex items-center justify-between">
-                <span className="text-[13px] text-[#6E6E73]">Password</span>
+              <div className="mt-5 w-full rounded-2xl border border-black/[0.08] bg-[#FAFAFA] px-4 py-3.5 flex items-center justify-between">
+                <span className="text-[13px] text-[#595959]">Password</span>
                 <span className="text-[15.5px] font-semibold text-[#111111] tnum">
                   {venue.wifiPassword || 'Open network'}
                 </span>
@@ -683,15 +649,16 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
                 <button
                   type="button"
                   onClick={() => handleCopy('wifi', venue.wifiPassword, 'wifi_copy')}
-                  className="piko-press mt-4 w-full h-[50px] rounded-[16px] font-semibold text-[15px] text-white flex items-center justify-center gap-2 cursor-pointer"
+                  className="piko-press mt-4 w-full h-12 rounded-full font-medium text-[15px] text-white flex items-center justify-center gap-2 cursor-pointer"
                   style={{
-                    backgroundColor: copiedKey === 'wifi' ? '#15803D' : accent,
+                    backgroundColor: copiedKey === 'wifi' ? '#1D1D1F' : accent,
                   }}
                 >
                   <HugeiconsIcon
                     icon={copiedKey === 'wifi' ? CheckmarkCircle02Icon : Copy01Icon}
                     size={18}
                     strokeWidth={2}
+                    className={copiedKey === 'wifi' ? 'text-[#34C759]' : ''}
                   />
                   {copiedKey === 'wifi' ? 'Password Copied' : 'Copy Wi-Fi Password'}
                 </button>
@@ -701,7 +668,9 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
         </Drawer.Portal>
       </Drawer.Root>
 
-      {/* 3. MENU SHEET */}
+      {/* =====================================================================
+          3. MENU SHEET
+         ===================================================================== */}
       <Drawer.Root
         open={sheet === 'menu'}
         onOpenChange={(o) => {
@@ -717,7 +686,6 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
           <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-[460px] ios-sheet-surface outline-none flex flex-col h-[90dvh]">
             <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-black/15 shrink-0" />
 
-            {/* Sticky Sheet Header */}
             <div className="px-5 pt-3.5 pb-3 shrink-0">
               <div className="flex items-center justify-between">
                 <Drawer.Title className="text-[20px] font-semibold tracking-[-0.025em] text-[#111111]">
@@ -738,7 +706,6 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
 
               {!selectedItem && (
                 <>
-                  {/* Search input */}
                   <div className="mt-3 relative">
                     <HugeiconsIcon
                       icon={Search01Icon}
@@ -751,45 +718,100 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                       placeholder="Search coffee, pastries, plates..."
-                      className="w-full h-10 pl-10 pr-4 rounded-full bg-white border border-black/[0.08] text-[14px] text-[#111111] placeholder:text-[#86868B] focus:outline-none focus:border-black/25"
+                      className="w-full h-10 pl-10 pr-4 rounded-full bg-white border border-black/[0.08] text-[16px] sm:text-[14px] text-[#111111] placeholder:text-[#86868B] focus:outline-none focus:border-black/25"
                     />
                   </div>
 
-                  {/* Category Pills */}
-                  <div className="mt-3 flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                  {/* Ethiopian Orthodox Fasting (Tsom) Filter */}
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'all', label: 'All' },
+                        { id: 'fasting', label: 'Fasting (Tsom)' },
+                        { id: 'non_fasting', label: 'Non-fasting' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setDietFilter(opt.id)}
+                        className={`piko-press h-8 rounded-full px-3 text-[12.5px] font-medium transition-[background-color,color,border-color] duration-150 cursor-pointer ${
+                          dietFilter === opt.id
+                            ? 'text-white border border-transparent'
+                            : 'bg-white border border-black/[0.08] text-[#595959]'
+                        }`}
+                        style={
+                          dietFilter === opt.id
+                            ? { backgroundColor: accent }
+                            : undefined
+                        }
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Wrapped Category Filter Chips (Includes Popular / Favourites Inside Menu) */}
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => setActiveCat('all')}
-                      className={`relative px-3.5 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                        activeCat === 'all' ? 'text-white' : 'text-[#6E6E73] bg-white border border-black/[0.06]'
+                      className={`relative px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-[color] duration-150 cursor-pointer ${
+                        activeCat === 'all'
+                          ? 'text-white'
+                          : 'text-[#595959] bg-white border border-black/[0.06]'
                       }`}
                     >
                       {activeCat === 'all' && (
                         <motion.span
                           layoutId="guest-menu-cat"
                           className="absolute inset-0 rounded-full"
-                          style={{ backgroundColor: '#111111' }}
+                          style={{ backgroundColor: accent }}
                           transition={{ type: 'spring', stiffness: 420, damping: 34 }}
                         />
                       )}
                       <span className="relative z-10">All</span>
                     </button>
+                    {items.some((i) => i.popular && i.available) && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveCat('popular')}
+                        className={`relative px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-[color] duration-150 cursor-pointer ${
+                          activeCat === 'popular'
+                            ? 'text-white'
+                            : 'text-[#595959] bg-white border border-black/[0.06]'
+                        }`}
+                      >
+                        {activeCat === 'popular' && (
+                          <motion.span
+                            layoutId="guest-menu-cat"
+                            className="absolute inset-0 rounded-full"
+                            style={{ backgroundColor: accent }}
+                            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                          />
+                        )}
+                        <span className="relative z-10 inline-flex items-center gap-1">
+                          <HugeiconsIcon icon={StarIcon} size={12} strokeWidth={2} />
+                          Popular
+                        </span>
+                      </button>
+                    )}
                     {categories.map((cat) => (
                       <button
                         key={cat.id}
                         type="button"
                         onClick={() => setActiveCat(cat.id)}
-                        className={`relative px-3.5 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                        className={`relative px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-[color] duration-150 cursor-pointer ${
                           activeCat === cat.id
                             ? 'text-white'
-                            : 'text-[#6E6E73] bg-white border border-black/[0.06]'
+                            : 'text-[#595959] bg-white border border-black/[0.06]'
                         }`}
                       >
                         {activeCat === cat.id && (
                           <motion.span
                             layoutId="guest-menu-cat"
                             className="absolute inset-0 rounded-full"
-                            style={{ backgroundColor: '#111111' }}
+                            style={{ backgroundColor: accent }}
                             transition={{ type: 'spring', stiffness: 420, damping: 34 }}
                           />
                         )}
@@ -801,7 +823,6 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
               )}
             </div>
 
-            {/* Menu Body or Selected Item Detail */}
             <div className="flex-1 overflow-y-auto px-5 pb-8">
               {selectedItem ? (
                 <div className="ios-group overflow-hidden">
@@ -817,29 +838,46 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
                   )}
                   <div className="p-5">
                     <div className="flex items-start justify-between gap-3">
-                      <h3 className="text-[20px] font-semibold tracking-[-0.025em] text-[#111111]">
-                        {selectedItem.name}
-                      </h3>
+                      <div className="min-w-0">
+                        <h3 className="text-[20px] font-semibold tracking-[-0.025em] text-[#111111]">
+                          {selectedItem.name}
+                        </h3>
+                        {Boolean(selectedItem.fasting) && (
+                          <span className="mt-1.5 inline-flex items-center rounded-full bg-[#EBF9EF] px-2.5 py-0.5 text-[11.5px] font-medium text-[#248A3D]">
+                            Fasting (Tsom)
+                          </span>
+                        )}
+                      </div>
                       <span className="text-[17px] font-semibold text-[#111111] tnum whitespace-nowrap">
                         {fmtEtb(selectedItem.priceEtb)}
                       </span>
                     </div>
                     {selectedItem.description && (
-                      <p className="mt-2.5 text-[14.5px] leading-relaxed text-[#6E6E73]">
+                      <p className="mt-2.5 text-[14.5px] leading-relaxed text-[#595959]">
                         {selectedItem.description}
                       </p>
+                    )}
+                    {selectedItem.ingredients && (
+                      <div className="mt-4 rounded-2xl bg-[#FAFAFA] border border-black/[0.06] px-3.5 py-3">
+                        <p className="text-[11.5px] font-medium uppercase tracking-[0.04em] text-[#737373]">
+                          Ingredients
+                        </p>
+                        <p className="mt-1 text-[13.5px] leading-relaxed text-[#262626]">
+                          {selectedItem.ingredients}
+                        </p>
+                      </div>
                     )}
                     <button
                       type="button"
                       onClick={() => setSelectedItemId(null)}
-                      className="piko-press mt-6 w-full h-11 rounded-[14px] bg-[#F5F5F7] text-[14px] font-semibold text-[#111111] cursor-pointer"
+                      className="piko-press mt-6 w-full h-11 rounded-full bg-[#F5F5F7] text-[14px] font-medium text-[#111111] cursor-pointer"
                     >
                       Back to Menu
                     </button>
                   </div>
                 </div>
               ) : filteredItems.length === 0 ? (
-                <div className="ios-group p-8 text-center text-[14px] text-[#6E6E73]">
+                <div className="ios-group p-8 text-center text-[14px] text-[#595959]">
                   No items match your search.
                 </div>
               ) : (
@@ -869,19 +907,29 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
                         </div>
                       )}
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <p className="text-[15px] font-semibold text-[#111111] tracking-[-0.015em] truncate">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="text-[15px] font-medium text-[#111111] tracking-[-0.015em] truncate">
                             {item.name}
                           </p>
+                          {Boolean(item.fasting) && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#EBF9EF] text-[#248A3D] text-[10.5px] font-medium">
+                              Fasting
+                            </span>
+                          )}
                           {!item.available && (
-                            <span className="px-2 py-0.5 rounded-full bg-zinc-200 text-zinc-700 text-[10.5px] font-semibold">
+                            <span className="px-2 py-0.5 rounded-full bg-zinc-200 text-zinc-700 text-[10.5px] font-medium">
                               Sold out
                             </span>
                           )}
                         </div>
                         {item.description && (
-                          <p className="mt-0.5 text-[12.5px] text-[#6E6E73] line-clamp-2 leading-snug">
+                          <p className="mt-0.5 text-[12.5px] text-[#595959] line-clamp-2 leading-snug">
                             {item.description}
+                          </p>
+                        )}
+                        {item.ingredients && (
+                          <p className="mt-1 text-[11.5px] text-[#737373] truncate">
+                            Ingredients: {item.ingredients}
                           </p>
                         )}
                         <p className="mt-1.5 text-[13.5px] font-semibold text-[#111111] tnum">
@@ -897,7 +945,9 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
         </Drawer.Portal>
       </Drawer.Root>
 
-      {/* 4. PRIVATE SUGGESTION BOX SHEET */}
+      {/* =====================================================================
+          4. PRIVATE SUGGESTION BOX SHEET
+         ===================================================================== */}
       <Drawer.Root
         open={sheet === 'suggestion'}
         onOpenChange={(o) => {
@@ -909,40 +959,30 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
           <Drawer.Overlay className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]" />
           <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-[460px] ios-sheet-surface outline-none px-5 pt-3 pb-9">
             <div className="mx-auto h-1.5 w-10 rounded-full bg-black/15" />
-            <div className="pt-4 pb-3 flex items-center justify-between">
-              <div>
-                <Drawer.Title className="text-[19px] font-semibold tracking-[-0.025em] text-[#111111]">
-                  Private Suggestion Box
-                </Drawer.Title>
-                <p className="text-[13px] text-[#6E6E73] mt-0.5">
-                  Goes straight to the owner of {venue.name}.
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close"
-                onClick={() => setSheet(null)}
-                className="piko-press h-9 w-9 rounded-full bg-white border border-black/[0.06] flex items-center justify-center text-[#111111] shadow-sm cursor-pointer"
-              >
-                <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={2.2} />
-              </button>
+            <div className="pt-4 pb-3.5 text-center">
+              <Drawer.Title className="text-[19px] font-semibold tracking-[-0.025em] text-[#111111]">
+                Private Suggestion Box
+              </Drawer.Title>
+              <p className="text-[13px] text-[#595959] mt-0.5">
+                Goes straight to the owner of {venue.name}.
+              </p>
             </div>
 
             {submitted ? (
               <div className="ios-group p-6 text-center">
-                <span className="mx-auto h-12 w-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                  <HugeiconsIcon icon={CheckmarkCircle02Icon} size={26} strokeWidth={2} />
+                <span className="mx-auto h-12 w-12 rounded-full bg-[#F5F5F7] text-[#111111] flex items-center justify-center">
+                  <HugeiconsIcon icon={CheckmarkCircle02Icon} size={24} strokeWidth={2} />
                 </span>
                 <p className="mt-3 text-[16px] font-semibold text-[#111111]">
                   Thank you for telling us
                 </p>
-                <p className="mt-1 text-[13.5px] text-[#6E6E73]">
+                <p className="mt-1 text-[13.5px] text-[#595959]">
                   Your note has been delivered privately to management.
                 </p>
                 <button
                   type="button"
                   onClick={() => setSheet(null)}
-                  className="piko-press mt-5 w-full h-11 rounded-[14px] bg-[#111111] text-white text-[14px] font-semibold cursor-pointer"
+                  className="piko-press mt-5 w-full h-11 rounded-full bg-[#111111] text-white text-[14px] font-medium cursor-pointer"
                 >
                   Done
                 </button>
@@ -950,7 +990,7 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
             ) : (
               <form onSubmit={submitSuggestion} className="ios-group p-4 space-y-4">
                 <div>
-                  <span className="block text-[12.5px] font-medium text-[#6E6E73] mb-2">
+                  <span className="block text-[12.5px] font-medium text-[#595959] mb-2">
                     How was your visit today?
                   </span>
                   <div className="flex items-center gap-1.5">
@@ -960,20 +1000,20 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
                         type="button"
                         onClick={() => setRating(star)}
                         aria-label={`${star} stars`}
-                        className="piko-press h-10 w-10 rounded-[12px] flex items-center justify-center cursor-pointer"
+                        className="piko-press h-10 w-10 rounded-full flex items-center justify-center cursor-pointer"
                         style={{
-                          backgroundColor: star <= rating ? '#FFF1F2' : '#F5F5F7',
-                          color: star <= rating ? accent : '#C7C7CC',
+                          backgroundColor: star <= rating ? accent : '#F5F5F7',
+                          color: star <= rating ? '#FFFFFF' : '#A1A1AA',
                         }}
                       >
-                        <HugeiconsIcon icon={StarIcon} size={20} strokeWidth={2} />
+                        <HugeiconsIcon icon={StarIcon} size={18} strokeWidth={2} />
                       </button>
                     ))}
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-[12.5px] font-medium text-[#6E6E73] mb-1.5">
+                  <label className="block text-[12.5px] font-medium text-[#595959] mb-1.5">
                     Your note
                   </label>
                   <textarea
@@ -981,12 +1021,12 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder="What did you love, or what can we make better?"
-                    className="w-full rounded-[14px] border border-black/[0.1] bg-[#FAFAFA] px-3.5 py-2.5 text-[14px] text-[#111111] placeholder:text-[#86868B] focus:outline-none focus:border-black/30 resize-none"
+                    className="w-full rounded-2xl border border-black/[0.1] bg-[#FAFAFA] px-3.5 py-2.5 text-[16px] sm:text-[14px] text-[#111111] placeholder:text-[#86868B] focus:outline-none focus:border-[#111111] resize-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[12.5px] font-medium text-[#6E6E73] mb-1.5">
+                  <label className="block text-[12.5px] font-medium text-[#595959] mb-1.5">
                     Phone or email (optional)
                   </label>
                   <div className="relative">
@@ -1001,17 +1041,17 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
                       value={guestContact}
                       onChange={(e) => setGuestContact(e.target.value)}
                       placeholder="Only if you'd like a reply"
-                      className="w-full h-10 pl-10 pr-3.5 rounded-[12px] border border-black/[0.1] bg-[#FAFAFA] text-[14px] text-[#111111] placeholder:text-[#86868B] focus:outline-none focus:border-black/30"
+                      className="w-full h-11 pl-10 pr-3.5 rounded-full border border-black/[0.1] bg-[#FAFAFA] text-[16px] sm:text-[14px] text-[#111111] placeholder:text-[#86868B] focus:outline-none focus:border-[#111111]"
                     />
                   </div>
                 </div>
 
-                {sugError && <p className="text-[13px] text-rose-600 font-medium">{sugError}</p>}
+                {sugError && <p className="text-[13px] text-[#FF0800] font-medium">{sugError}</p>}
 
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="piko-press w-full h-12 rounded-[14px] text-white font-semibold text-[15px] disabled:opacity-60 cursor-pointer"
+                  className="piko-press w-full h-12 rounded-full text-white font-medium text-[15px] disabled:opacity-60 cursor-pointer"
                   style={{ backgroundColor: accent }}
                 >
                   {submitting ? 'Sending...' : 'Send Privately'}
