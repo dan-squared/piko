@@ -1648,7 +1648,7 @@ export function OwnerPortalClient() {
                                 )
                               }
                               placeholder={meta.placeholder}
-                              className="h-12 flex-1 min-w-0 w-full rounded-2xl border border-black/[0.1] bg-white px-4 text-[16px] sm:text-[14px] text-[#1D1D1F] placeholder:text-[#86868B] focus:border-[#1D1D1F] focus:outline-none"
+                              className="h-12 shrink-0 sm:flex-1 min-w-0 w-full rounded-2xl border border-black/[0.1] bg-white px-4 text-[16px] sm:text-[14px] text-[#1D1D1F] placeholder:text-[#86868B] focus:border-[#1D1D1F] focus:outline-none"
                             />
                             <button
                               type="button"
