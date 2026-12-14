@@ -7,9 +7,9 @@ import QRCode from 'qrcode';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
   Add01Icon,
+  Analytics01Icon,
   ArrowUpRight01Icon,
   Cancel01Icon,
-  ChartHistogramIcon,
   CheckmarkCircle02Icon,
   Coffee01Icon,
   Copy01Icon,
@@ -19,7 +19,7 @@ import {
   Edit02Icon,
   Globe02Icon,
   InboxIcon,
-  Logout02Icon,
+  LogoutSquare01Icon,
   QrCodeIcon,
   RefreshIcon,
   Search01Icon,
@@ -595,10 +595,10 @@ export function OwnerPortalClient() {
   const navTabs: ReadonlyArray<{
     id: Tab;
     label: string;
-    icon: typeof ChartHistogramIcon;
+    icon: typeof Analytics01Icon;
     badge?: number;
   }> = [
-    { id: 'overview', label: 'Overview', icon: ChartHistogramIcon },
+    { id: 'overview', label: 'Overview', icon: Analytics01Icon },
     { id: 'menu', label: 'Menu', icon: Coffee01Icon },
     { id: 'venue', label: 'Venue', icon: Settings02Icon },
     { id: 'inbox', label: 'Inbox', icon: InboxIcon, badge: unresolvedCount },
@@ -692,7 +692,7 @@ export function OwnerPortalClient() {
               title="Sign out"
               className="piko-press flex h-9 w-9 items-center justify-center rounded-full border border-black/[0.08] bg-white text-[#595959] hover:border-black/20 hover:text-[#111111] cursor-pointer"
             >
-              <HugeiconsIcon icon={Logout02Icon} size={16} strokeWidth={1.9} />
+              <HugeiconsIcon icon={LogoutSquare01Icon} size={16} strokeWidth={1.9} />
             </button>
           </div>
         </div>
@@ -1987,10 +1987,10 @@ export function OwnerPortalClient() {
         )}
       </main>
 
-      {/* Mobile Bottom Navigation Bar (Accessible 1-Handed Reach) */}
+      {/* Floating Rounded Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="sm:hidden fixed inset-x-0 bottom-0 z-40 border-t border-black/[0.08] bg-white/95 backdrop-blur-md px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        className="sm:hidden fixed inset-x-4 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 mx-auto max-w-[380px] rounded-full border border-black/[0.08] bg-white/90 p-1.5 shadow-[0_14px_36px_-12px_rgba(0,0,0,0.18)] backdrop-blur-xl"
       >
         <div className="grid grid-cols-4 gap-1">
           {navTabs.map((t) => {
@@ -2000,14 +2000,16 @@ export function OwnerPortalClient() {
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={`piko-press relative flex flex-col items-center justify-center gap-1 rounded-2xl py-2 text-[11px] font-medium cursor-pointer ${
-                  active ? 'text-[#111111]' : 'text-[#737373]'
+                className={`piko-press relative flex flex-col items-center justify-center gap-0.5 rounded-full py-2 text-[11px] font-medium transition-[background-color,color] duration-150 cursor-pointer ${
+                  active
+                    ? 'bg-[#1D1D1F] text-white'
+                    : 'text-[#6E6E73] hover:text-[#1D1D1F]'
                 }`}
               >
                 <span className="relative">
-                  <HugeiconsIcon icon={t.icon} size={20} strokeWidth={active ? 2.1 : 1.7} />
+                  <HugeiconsIcon icon={t.icon} size={18} strokeWidth={active ? 2 : 1.75} />
                   {t.badge && t.badge > 0 ? (
-                    <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FF0800] px-1 text-[9.5px] font-semibold text-white tnum">
+                    <span className="absolute -right-2.5 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FF0800] px-1 text-[9.5px] font-semibold text-white tnum">
                       {t.badge}
                     </span>
                   ) : null}
