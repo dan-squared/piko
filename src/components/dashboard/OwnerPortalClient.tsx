@@ -185,6 +185,8 @@ export function OwnerPortalClient({
   const [headerVisible, setHeaderVisible] = useState(true);
   const lastScrollY = useRef(0);
   const hydratedInitial = useRef(Boolean(initialData));
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const loadSeqRef = useRef(0);
 
   useEffect(() => {
     const onScroll = () => {
@@ -278,14 +280,28 @@ export function OwnerPortalClient({
 
   const load = useCallback(
     async (r: Range) => {
+      loadAbortRef.current?.abort();
+      const controller = new AbortController();
+      loadAbortRef.current = controller;
+      const seq = ++loadSeqRef.current;
+
       setLoading(true);
       try {
-        const res = await fetch(`/api/dashboard?range=${r}`, { cache: 'no-store' });
+        const res = await fetch(`/api/dashboard?range=${r}`, {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (seq !== loadSeqRef.current) return;
         if (res.status === 401) {
           window.location.reload();
           return;
         }
+        if (!res.ok) {
+          flash('Could not refresh dashboard');
+          return;
+        }
         const json: DashboardPayload = await res.json();
+        if (seq !== loadSeqRef.current) return;
         setData(json);
         hydrateVenueForms(json.venue, json.paymentMethods);
         if (json.categories[0]) {
@@ -293,12 +309,21 @@ export function OwnerPortalClient({
             prev.categoryId ? prev : { ...prev, categoryId: json.categories[0].id }
           );
         }
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        flash('Connection lost. Please retry.');
       } finally {
-        setLoading(false);
+        if (seq === loadSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
-    [hydrateVenueForms]
+    [hydrateVenueForms, flash]
   );
+
+  useEffect(() => {
+    return () => loadAbortRef.current?.abort();
+  }, []);
 
   useEffect(() => {
     if (hydratedInitial.current && range === '14d') {
@@ -408,14 +433,18 @@ export function OwnerPortalClient({
       };
     });
 
-    const res = await fetch('/api/dashboard/menu', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, ...patch }),
-    });
-    if (res.ok) {
-      flash('Updated live');
-      return true;
+    try {
+      const res = await fetch('/api/dashboard/menu', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, ...patch }),
+      });
+      if (res.ok) {
+        flash('Updated live');
+        return true;
+      }
+    } catch {
+      // Network failure — roll back below
     }
     if (prevItems) {
       setData((cur) => (cur ? { ...cur, items: prevItems } : cur));
@@ -465,15 +494,21 @@ export function OwnerPortalClient({
   const deleteItem = async (id: string) => {
     const prevItems = data?.items;
     setData((cur) => (cur ? { ...cur, items: cur.items.filter((i) => i.id !== id) } : cur));
-    const res = await fetch(`/api/dashboard/menu?id=${encodeURIComponent(id)}&kind=item`, {
-      method: 'DELETE',
-    });
-    if (res.ok) {
-      flash('Item removed');
-    } else if (prevItems) {
-      setData((cur) => (cur ? { ...cur, items: prevItems } : cur));
-      flash('Could not remove item');
+    try {
+      const res = await fetch(`/api/dashboard/menu?id=${encodeURIComponent(id)}&kind=item`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        flash('Item removed');
+        return;
+      }
+    } catch {
+      // Network failure — roll back below
     }
+    if (prevItems) {
+      setData((cur) => (cur ? { ...cur, items: prevItems } : cur));
+    }
+    flash('Could not remove item');
   };
 
   // Venue & Pay save
@@ -568,16 +603,23 @@ export function OwnerPortalClient({
           }
         : cur
     );
-    const res = await fetch('/api/suggestions', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, resolved }),
-    });
-    if (res.ok) {
-      flash(resolved ? 'Marked resolved' : 'Moved to unread');
-    } else if (prev) {
+    try {
+      const res = await fetch('/api/suggestions', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, resolved }),
+      });
+      if (res.ok) {
+        flash(resolved ? 'Marked resolved' : 'Moved to unread');
+        return;
+      }
+    } catch {
+      // Network failure — roll back below
+    }
+    if (prev) {
       setData((cur) => (cur ? { ...cur, suggestions: prev } : cur));
     }
+    flash('Could not update message');
   };
 
   const markAllResolved = async () => {
@@ -590,20 +632,25 @@ export function OwnerPortalClient({
         ? { ...cur, suggestions: cur.suggestions.map((s) => ({ ...s, resolved: 1 })) }
         : cur
     );
-    const results = await Promise.all(
-      unread.map((s) =>
-        fetch('/api/suggestions', {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: s.id, resolved: true }),
-        })
-      )
-    );
-    if (results.every((r) => r.ok)) {
-      flash('All messages resolved');
-    } else {
-      setData((cur) => (cur ? { ...cur, suggestions: prev } : cur));
+    try {
+      const results = await Promise.all(
+        unread.map((s) =>
+          fetch('/api/suggestions', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: s.id, resolved: true }),
+          })
+        )
+      );
+      if (results.every((r) => r.ok)) {
+        flash('All messages resolved');
+        return;
+      }
+    } catch {
+      // Network failure — roll back below
     }
+    setData((cur) => (cur ? { ...cur, suggestions: prev } : cur));
+    flash('Could not update messages');
   };
 
   const bankSelectOptions = useMemo(
@@ -642,59 +689,9 @@ export function OwnerPortalClient({
     });
   }, [data, inboxStatus, inboxRating, inboxQuery]);
 
-  if (loading && !data) {
-    return (
-      <div className="piko-dash min-h-[100svh] overflow-x-clip bg-[#F5F5F7] pb-28 sm:pb-16">
-        <header className="sticky top-0 z-30 border-b border-black/[0.06] bg-white/90 backdrop-blur-xl">
-          <div className="mx-auto flex h-16 max-w-[1040px] items-center justify-between gap-4 px-4 sm:px-6">
-            <div className="flex items-center gap-3">
-              <PikoMark size={20} showWordmark={false} />
-              <span className="h-4 w-px bg-black/10" aria-hidden="true" />
-              <span className="h-4 w-28 rounded-full bg-[#ECEEF1] animate-pulse" />
-            </div>
-            <div className="hidden sm:block h-10 w-[336px] rounded-full bg-[#F2F2F4] animate-pulse" />
-            <div className="flex items-center gap-2">
-              <span className="h-9 w-24 rounded-full bg-[#ECEEF1] animate-pulse" />
-              <span className="h-9 w-9 rounded-full bg-[#ECEEF1] animate-pulse" />
-            </div>
-          </div>
-        </header>
-        <main className="mx-auto max-w-[1040px] px-4 sm:px-6 pt-6 sm:pt-8 space-y-6">
-          <div className="flex items-center justify-between gap-3">
-            <div className="space-y-2">
-              <div className="h-7 w-28 rounded-lg bg-[#E5E5EA] animate-pulse" />
-              <div className="h-4 w-56 rounded-full bg-[#ECEEF1] animate-pulse" />
-            </div>
-            <div className="h-9 w-32 rounded-full bg-[#ECEEF1] animate-pulse" />
-          </div>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="piko-card space-y-3">
-                <div className="h-3.5 w-20 rounded-full bg-[#ECEEF1] animate-pulse" />
-                <div className="h-8 w-24 rounded-lg bg-[#E5E5EA] animate-pulse" />
-                <div className="h-3 w-28 rounded-full bg-[#F2F2F4] animate-pulse" />
-              </div>
-            ))}
-          </div>
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-7 piko-card h-[290px]">
-              <div className="h-4 w-32 rounded-full bg-[#ECEEF1] animate-pulse" />
-              <div className="mt-3 h-8 w-24 rounded-lg bg-[#E5E5EA] animate-pulse" />
-              <div className="mt-8 h-40 w-full rounded-xl bg-[#F5F5F7] animate-pulse" />
-            </div>
-            <div className="lg:col-span-5 piko-card h-[290px] space-y-3">
-              <div className="h-4 w-36 rounded-full bg-[#ECEEF1] animate-pulse" />
-              {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="h-9 w-full rounded-xl bg-[#F5F5F7] animate-pulse" />
-              ))}
-            </div>
-          </div>
-        </main>
-      </div>
-    );
+  if (!data) {
+    return <div className="min-h-[100svh] bg-[#F5F5F7]" aria-busy={loading} />;
   }
-
-  if (!data) return null;
 
   const unresolvedCount = data.suggestions.filter((s) => !s.resolved).length;
   const maxItemClicks = Math.max(1, ...data.analytics.topItems.map((i) => i.clicks));
@@ -811,7 +808,12 @@ export function OwnerPortalClient({
             1. OVERVIEW TAB
            ================================================================= */}
         {tab === 'overview' && (
-          <div key="overview" className="piko-tab-panel space-y-6">
+          <div
+            key="overview"
+            className={`piko-tab-panel space-y-6 transition-opacity duration-150 ease-out ${
+              loading ? 'opacity-65' : 'opacity-100'
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-[-0.03em] text-[#111111]">

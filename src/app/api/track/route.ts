@@ -31,6 +31,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true }, { status: 202 });
     }
 
+    const contentLength = Number(req.headers.get('content-length') ?? '0');
+    if (Number.isFinite(contentLength) && contentLength > 4096) {
+      return NextResponse.json({ ok: false }, { status: 413 });
+    }
+
     const body = await req.json();
     const parsed = TrackSchema.safeParse(body);
     if (!parsed.success) {

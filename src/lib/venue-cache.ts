@@ -11,31 +11,30 @@ import {
 
 interface CacheEntry<T> {
   value: T;
+  staleAt: number;
   expiresAt: number;
 }
 
-const MEM_TTL_MS = 60_000;
+const MEM_STALE_MS = 30_000; // Serve immediately & refresh in background after 30s
+const MEM_EXPIRE_MS = 120_000; // Hard expiry at 2m
 const MEM_MAX_ENTRIES = 256;
 
-const venueMemCache = new Map<string, CacheEntry<VenueBundle | null>>();
-const tagMemCache = new Map<string, CacheEntry<TagLookup | null>>();
-
-function memGet<T>(map: Map<string, CacheEntry<T>>, key: string): T | undefined {
-  const hit = map.get(key);
-  if (!hit) return undefined;
-  if (Date.now() > hit.expiresAt) {
-    map.delete(key);
-    return undefined;
-  }
-  return hit.value;
-}
+const venueMemCache = new Map<string, CacheEntry<VenueBundle>>();
+const tagMemCache = new Map<string, CacheEntry<TagLookup>>();
+const venueInflight = new Map<string, Promise<VenueBundle | null>>();
+const tagInflight = new Map<string, Promise<TagLookup | null>>();
 
 function memSet<T>(map: Map<string, CacheEntry<T>>, key: string, value: T): void {
-  if (map.size >= MEM_MAX_ENTRIES) {
+  if (map.size >= MEM_MAX_ENTRIES && !map.has(key)) {
     const firstKey = map.keys().next().value;
     if (firstKey !== undefined) map.delete(firstKey);
   }
-  map.set(key, { value, expiresAt: Date.now() + MEM_TTL_MS });
+  const now = Date.now();
+  map.set(key, {
+    value,
+    staleAt: now + MEM_STALE_MS,
+    expiresAt: now + MEM_EXPIRE_MS,
+  });
 }
 
 async function fetchVenueBundleFromDb(slug: string) {
@@ -91,52 +90,94 @@ async function fetchTagLookupFromDb(code: string) {
 
 export type TagLookup = NonNullable<Awaited<ReturnType<typeof fetchTagLookupFromDb>>>;
 
-/**
- * Two-tier cached public venue bundle for /v/[slug]:
- * 1) In-process memory TTL cache (<0.05ms, zero disk/JSON overhead)
- * 2) Next.js Data Cache (shared across workers, invalidated via revalidateVenueCache)
- */
-export async function getCachedVenueBundle(slug: string): Promise<VenueBundle | null> {
-  const mem = memGet(venueMemCache, slug);
-  if (mem !== undefined) return mem;
+function refreshVenueBundle(slug: string): Promise<VenueBundle | null> {
+  const existing = venueInflight.get(slug);
+  if (existing) return existing;
 
-  const data = await unstable_cache(
+  const p = unstable_cache(
     () => fetchVenueBundleFromDb(slug),
     ['piko-venue-bundle-v3', slug],
     {
       revalidate: 300,
       tags: [`venue-slug-${slug}`],
     }
-  )();
+  )()
+    .then((data) => {
+      if (data) memSet(venueMemCache, slug, data);
+      return data;
+    })
+    .finally(() => {
+      venueInflight.delete(slug);
+    });
 
-  memSet(venueMemCache, slug, data);
-  return data;
+  venueInflight.set(slug, p);
+  return p;
 }
 
-/**
- * Two-tier cached tag lookup for /t/[code] and /v/[slug]?t=code.
- */
-export async function getCachedTagLookup(code: string): Promise<TagLookup | null> {
-  const mem = memGet(tagMemCache, code);
-  if (mem !== undefined) return mem;
+function refreshTagLookup(code: string): Promise<TagLookup | null> {
+  const existing = tagInflight.get(code);
+  if (existing) return existing;
 
-  const data = await unstable_cache(
+  const p = unstable_cache(
     () => fetchTagLookupFromDb(code),
     ['piko-tag-lookup', code],
     {
       revalidate: 600,
       tags: [`tag-${code}`],
     }
-  )();
+  )()
+    .then((data) => {
+      if (data) memSet(tagMemCache, code, data);
+      return data;
+    })
+    .finally(() => {
+      tagInflight.delete(code);
+    });
 
-  memSet(tagMemCache, code, data);
-  return data;
+  tagInflight.set(code, p);
+  return p;
+}
+
+/**
+ * Stampede-safe, two-tier cached public venue bundle for /v/[slug]:
+ * - In-process SWR memory cache (<0.05ms, zero disk/JSON overhead)
+ * - In-flight promise deduplication (at most 1 refresh per slug under 10k concurrent taps)
+ * - Next.js Data Cache (shared across workers, invalidated via revalidateVenueCache)
+ */
+export async function getCachedVenueBundle(slug: string): Promise<VenueBundle | null> {
+  const now = Date.now();
+  const hit = venueMemCache.get(slug);
+  if (hit && now < hit.expiresAt) {
+    if (now >= hit.staleAt) {
+      // Background refresh; swallow errors so stale data continues serving cleanly
+      refreshVenueBundle(slug).catch(() => {});
+    }
+    return hit.value;
+  }
+  return refreshVenueBundle(slug);
+}
+
+/**
+ * Stampede-safe, two-tier cached tag lookup for /t/[code] and /v/[slug]?t=code.
+ */
+export async function getCachedTagLookup(code: string): Promise<TagLookup | null> {
+  const now = Date.now();
+  const hit = tagMemCache.get(code);
+  if (hit && now < hit.expiresAt) {
+    if (now >= hit.staleAt) {
+      refreshTagLookup(code).catch(() => {});
+    }
+    return hit.value;
+  }
+  return refreshTagLookup(code);
 }
 
 export function revalidateVenueCache(slug: string, tagCode?: string) {
   venueMemCache.delete(slug);
+  venueInflight.delete(slug);
   if (tagCode) {
     tagMemCache.delete(tagCode);
+    tagInflight.delete(tagCode);
   }
   revalidateTag(`venue-slug-${slug}`, 'max');
   if (tagCode) {

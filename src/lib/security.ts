@@ -2,10 +2,13 @@ const buckets = new Map<string, { count: number; resetAt: number }>();
 
 export function checkRateLimit(key: string, limit: number, windowMs: number): boolean {
   const now = Date.now();
-  // Periodic eviction to prevent unbounded memory growth under high traffic
+  // Periodic eviction + hard ceiling to prevent OOM under IP-spoofing floods
   if (buckets.size > 10_000) {
     for (const [k, v] of buckets) {
       if (v.resetAt <= now) buckets.delete(k);
+    }
+    if (buckets.size > 15_000) {
+      buckets.clear();
     }
   }
   const entry = buckets.get(key);

@@ -160,9 +160,17 @@ export function ensureDbReady(): Promise<void> {
         await client.execute('PRAGMA synchronous = NORMAL;');
         await client.execute('PRAGMA busy_timeout = 5000;');
         await client.execute('PRAGMA foreign_keys = ON;');
-        await client.execute('PRAGMA cache_size = -16000;');
-        await client.execute('PRAGMA temp_store = MEMORY;');
-        await client.execute('PRAGMA mmap_size = 67108864;');
+        for (const pragma of [
+          'PRAGMA cache_size = -16000;',
+          'PRAGMA temp_store = MEMORY;',
+          'PRAGMA mmap_size = 67108864;',
+        ]) {
+          try {
+            await client.execute(pragma);
+          } catch {
+            // Optional performance PRAGMA; safe to skip on restricted filesystems
+          }
+        }
       }
       const statements = SCHEMA_SQL.split(';')
         .map((s) => s.trim())
@@ -186,7 +194,11 @@ export function ensureDbReady(): Promise<void> {
       }
       const { seedDemoVenueIfEmpty } = await import('./seed');
       await seedDemoVenueIfEmpty();
-    })();
+    })().catch((err) => {
+      // Self-heal: never poison initPromise permanently on a transient cold-start error
+      initPromise = null;
+      throw err;
+    });
   }
   return initPromise;
 }

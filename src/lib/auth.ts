@@ -72,20 +72,30 @@ export async function getSessionUser(): Promise<SessionUser | null> {
       userId: users.id,
       email: users.email,
       name: users.name,
+      sessionExpiresAt: sessions.expiresAt,
     })
     .from(sessions)
     .innerJoin(users, eq(sessions.userId, users.id))
     .where(and(eq(sessions.id, id), gt(sessions.expiresAt, now)))
     .limit(1);
 
-  const user = rows[0] ?? null;
-  if (user) {
-    if (sessionMemCache.size >= 500) {
-      const firstKey = sessionMemCache.keys().next().value;
-      if (firstKey !== undefined) sessionMemCache.delete(firstKey);
-    }
-    sessionMemCache.set(id, { user, expiresAt: now + SESSION_MEM_TTL_MS });
+  const row = rows[0];
+  if (!row) return null;
+
+  const user: SessionUser = {
+    userId: row.userId,
+    email: row.email,
+    name: row.name,
+  };
+  if (sessionMemCache.size >= 500) {
+    const firstKey = sessionMemCache.keys().next().value;
+    if (firstKey !== undefined) sessionMemCache.delete(firstKey);
   }
+  // Never cache a session past its true DB expiry
+  sessionMemCache.set(id, {
+    user,
+    expiresAt: Math.min(now + SESSION_MEM_TTL_MS, row.sessionExpiresAt),
+  });
   return user;
 }
 

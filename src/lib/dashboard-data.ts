@@ -151,21 +151,29 @@ export async function getDashboardPayload(user: SessionUser, rangeParam: string 
   ]);
 
   const s = summaryRes.rows[0] ?? {};
-  const num = (v: unknown) => (v == null ? 0 : Number(v));
+  const num = (v: unknown) => {
+    if (v == null) return 0;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+  };
 
-  const daily = dailyRes.rows.map((r) => ({
-    day: String(r.day),
-    nfc: num(r.nfc),
-    qr: num(r.qr),
-    payCopies: num(r.pay_copies),
-    wifiCopies: num(r.wifi_copies),
-  }));
+  const daily = dailyRes.rows
+    .filter((r) => r.day != null)
+    .map((r) => ({
+      day: String(r.day),
+      nfc: num(r.nfc),
+      qr: num(r.qr),
+      payCopies: num(r.pay_copies),
+      wifiCopies: num(r.wifi_copies),
+    }));
 
-  const heatmap = heatmapRes.rows.map((r) => ({
-    dow: num(r.dow),
-    hour: num(r.hour),
-    scans: num(r.scans),
-  }));
+  const heatmap = heatmapRes.rows
+    .filter((r) => r.dow != null && r.hour != null)
+    .map((r) => ({
+      dow: num(r.dow),
+      hour: num(r.hour),
+      scans: num(r.scans),
+    }));
 
   const itemById = new Map(items.map((it) => [it.id, it]));
   const topItems = topItemsRes.rows.map((r) => {
