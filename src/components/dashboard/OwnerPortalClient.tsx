@@ -1076,29 +1076,43 @@ export function OwnerPortalClient() {
                               )}
                             </button>
                             <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <p
-                                  className={`text-[15px] font-medium tracking-[-0.015em] truncate ${
-                                    item.available ? 'text-[#111111]' : 'text-[#86868B] line-through'
-                                  }`}
-                                >
-                                  {item.name}
-                                </p>
-                                {catName && (
-                                  <span className="hidden sm:inline-block rounded-full bg-[#F5F5F7] px-2 py-0.5 text-[11px] font-medium text-[#595959]">
-                                    {catName}
-                                  </span>
-                                )}
-                                {Boolean(item.fasting) && (
-                                  <span className="rounded-full bg-[#EBF9EF] px-2 py-0.5 text-[11px] font-medium text-[#248A3D]">
-                                    Fasting
-                                  </span>
-                                )}
-                              </div>
-                              {(item.ingredients || item.description) && (
-                                <p className="text-[12.5px] text-[#737373] truncate mt-0.5">
-                                  {item.ingredients || item.description}
-                                </p>
+                              <p
+                                className={`text-[15px] font-medium tracking-[-0.015em] truncate ${
+                                  item.available ? 'text-[#1D1D1F]' : 'text-[#86868B] line-through'
+                                }`}
+                              >
+                                {item.name}
+                              </p>
+                              {(catName || Boolean(item.fasting)) && (
+                                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                  {catName && (
+                                    <span className="rounded-full bg-[#F5F5F7] px-2.5 py-0.5 text-[11px] font-medium text-[#595959]">
+                                      {catName}
+                                    </span>
+                                  )}
+                                  {Boolean(item.fasting) && (
+                                    <span className="rounded-full bg-[#EBF9EF] px-2.5 py-0.5 text-[11px] font-medium text-[#248A3D]">
+                                      Fasting (Tsom)
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                              {item.ingredients && (
+                                <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                                  {item.ingredients
+                                    .split(',')
+                                    .map((s) => s.trim())
+                                    .filter(Boolean)
+                                    .slice(0, 3)
+                                    .map((ing) => (
+                                      <span
+                                        key={ing}
+                                        className="rounded-full border border-black/[0.05] bg-[#FAFAFA] px-2 py-0.5 text-[11px] text-[#595959]"
+                                      >
+                                        {ing}
+                                      </span>
+                                    ))}
+                                </div>
                               )}
                             </div>
                           </div>

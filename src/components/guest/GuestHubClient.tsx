@@ -96,6 +96,14 @@ function fmtEtb(amount: number): string {
   return `${amount.toLocaleString('en-US')} ETB`;
 }
 
+function parseIngredients(raw?: string): string[] {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 export function GuestHubClient({ data }: { data: GuestVenueData }) {
   const { venue, categories, items, paymentMethods, tableLabel, tagCode, source = 'direct' } = data;
   const accent = venue.accentColor || '#111111';
@@ -616,18 +624,8 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
           <Drawer.Overlay className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]" />
           <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-[460px] bg-white rounded-t-[32px] shadow-[0_-10px_40px_-10px_rgba(0,0,0,0.18)] outline-none px-6 pt-3 pb-9">
             <div className="mx-auto h-1.5 w-10 rounded-full bg-black/12" />
-            <div className="flex justify-end mt-1">
-              <button
-                type="button"
-                aria-label="Close"
-                onClick={() => setSheet(null)}
-                className="piko-press h-8 w-8 rounded-full bg-[#F5F5F7] flex items-center justify-center text-[#595959] cursor-pointer"
-              >
-                <HugeiconsIcon icon={Cancel01Icon} size={15} strokeWidth={2.2} />
-              </button>
-            </div>
 
-            <div className="flex flex-col items-center text-center -mt-2">
+            <div className="flex flex-col items-center text-center pt-5">
               <span className="h-14 w-14 rounded-full bg-[#F5F5F7] text-[#111111] flex items-center justify-center">
                 <HugeiconsIcon icon={Wifi02Icon} size={26} strokeWidth={1.9} />
               </span>
@@ -838,33 +836,50 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
                   )}
                   <div className="p-5">
                     <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <h3 className="text-[20px] font-semibold tracking-[-0.025em] text-[#111111]">
-                          {selectedItem.name}
-                        </h3>
-                        {Boolean(selectedItem.fasting) && (
-                          <span className="mt-1.5 inline-flex items-center rounded-full bg-[#EBF9EF] px-2.5 py-0.5 text-[11.5px] font-medium text-[#248A3D]">
-                            Fasting (Tsom)
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[17px] font-semibold text-[#111111] tnum whitespace-nowrap">
+                      <h3 className="text-[20px] font-semibold tracking-[-0.025em] text-[#111111] leading-snug">
+                        {selectedItem.name}
+                      </h3>
+                      <span className="text-[17px] font-semibold text-[#111111] tnum whitespace-nowrap pt-0.5">
                         {fmtEtb(selectedItem.priceEtb)}
                       </span>
                     </div>
+
+                    {(Boolean(selectedItem.fasting) || !selectedItem.available) && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        {Boolean(selectedItem.fasting) && (
+                          <span className="inline-flex items-center rounded-full bg-[#EBF9EF] px-2.5 py-0.5 text-[11.5px] font-medium text-[#248A3D]">
+                            Fasting (Tsom)
+                          </span>
+                        )}
+                        {!selectedItem.available && (
+                          <span className="inline-flex items-center rounded-full bg-[#F2F2F4] px-2.5 py-0.5 text-[11.5px] font-medium text-[#595959]">
+                            Sold out
+                          </span>
+                        )}
+                      </div>
+                    )}
+
                     {selectedItem.description && (
-                      <p className="mt-2.5 text-[14.5px] leading-relaxed text-[#595959]">
+                      <p className="mt-3 text-[14.5px] leading-relaxed text-[#595959]">
                         {selectedItem.description}
                       </p>
                     )}
-                    {selectedItem.ingredients && (
-                      <div className="mt-4 rounded-2xl bg-[#FAFAFA] border border-black/[0.06] px-3.5 py-3">
-                        <p className="text-[11.5px] font-medium uppercase tracking-[0.04em] text-[#737373]">
+
+                    {parseIngredients(selectedItem.ingredients).length > 0 && (
+                      <div className="mt-4 pt-4 border-t border-black/[0.06]">
+                        <p className="text-[11.5px] font-medium text-[#737373] mb-2">
                           Ingredients
                         </p>
-                        <p className="mt-1 text-[13.5px] leading-relaxed text-[#262626]">
-                          {selectedItem.ingredients}
-                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {parseIngredients(selectedItem.ingredients).map((ing) => (
+                            <span
+                              key={ing}
+                              className="inline-flex items-center rounded-full border border-black/[0.06] bg-[#F5F5F7] px-3 py-1 text-[12px] font-normal text-[#262626]"
+                            >
+                              {ing}
+                            </span>
+                          ))}
+                        </div>
                       </div>
                     )}
                     <button
@@ -882,62 +897,85 @@ export function GuestHubClient({ data }: { data: GuestVenueData }) {
                 </div>
               ) : (
                 <div className="ios-group divide-y divide-black/[0.06] overflow-hidden">
-                  {filteredItems.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedItemId(item.id);
-                        track('item_click', { itemId: item.id });
-                      }}
-                      className={`piko-press w-full p-3.5 flex items-center gap-3.5 text-left hover:bg-[#FAFAFA] cursor-pointer ${
-                        !item.available ? 'opacity-50' : ''
-                      }`}
-                    >
-                      {item.imageUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={item.imageUrl}
-                          alt={item.name}
-                          className="h-16 w-16 rounded-[14px] object-cover bg-[#F5F5F7] shrink-0"
-                        />
-                      ) : (
-                        <div className="h-16 w-16 rounded-[14px] bg-[#F5F5F7] flex items-center justify-center text-[#86868B] shrink-0">
-                          <HugeiconsIcon icon={Coffee01Icon} size={20} strokeWidth={1.7} />
-                        </div>
-                      )}
-                      <div className="flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="text-[15px] font-medium text-[#111111] tracking-[-0.015em] truncate">
-                            {item.name}
-                          </p>
-                          {Boolean(item.fasting) && (
-                            <span className="px-2 py-0.5 rounded-full bg-[#EBF9EF] text-[#248A3D] text-[10.5px] font-medium">
-                              Fasting
-                            </span>
-                          )}
-                          {!item.available && (
-                            <span className="px-2 py-0.5 rounded-full bg-zinc-200 text-zinc-700 text-[10.5px] font-medium">
-                              Sold out
-                            </span>
-                          )}
-                        </div>
-                        {item.description && (
-                          <p className="mt-0.5 text-[12.5px] text-[#595959] line-clamp-2 leading-snug">
-                            {item.description}
-                          </p>
+                  {filteredItems.map((item) => {
+                    const ings = parseIngredients(item.ingredients);
+                    const hasTags = Boolean(item.fasting) || !item.available;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedItemId(item.id);
+                          track('item_click', { itemId: item.id });
+                        }}
+                        className={`piko-press w-full p-3.5 flex items-start gap-3.5 text-left hover:bg-[#FAFAFA] cursor-pointer ${
+                          !item.available ? 'opacity-55' : ''
+                        }`}
+                      >
+                        {item.imageUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={item.imageUrl}
+                            alt={item.name}
+                            className="h-16 w-16 rounded-[14px] object-cover bg-[#F5F5F7] border border-black/[0.06] shrink-0"
+                          />
+                        ) : (
+                          <div className="h-16 w-16 rounded-[14px] bg-[#F5F5F7] border border-black/[0.05] flex items-center justify-center text-[#86868B] shrink-0">
+                            <HugeiconsIcon icon={Coffee01Icon} size={20} strokeWidth={1.7} />
+                          </div>
                         )}
-                        {item.ingredients && (
-                          <p className="mt-1 text-[11.5px] text-[#737373] truncate">
-                            Ingredients: {item.ingredients}
-                          </p>
-                        )}
-                        <p className="mt-1.5 text-[13.5px] font-semibold text-[#111111] tnum">
-                          {fmtEtb(item.priceEtb)}
-                        </p>
-                      </div>
-                    </button>
-                  ))}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="text-[15px] font-medium text-[#111111] tracking-[-0.015em] leading-snug">
+                              {item.name}
+                            </p>
+                            <span className="text-[13.5px] font-semibold text-[#111111] tnum whitespace-nowrap shrink-0 pt-0.5">
+                              {fmtEtb(item.priceEtb)}
+                            </span>
+                          </div>
+
+                          {hasTags && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                              {Boolean(item.fasting) && (
+                                <span className="inline-flex items-center rounded-full bg-[#EBF9EF] px-2.5 py-0.5 text-[11px] font-medium text-[#248A3D]">
+                                  Fasting (Tsom)
+                                </span>
+                              )}
+                              {!item.available && (
+                                <span className="inline-flex items-center rounded-full bg-[#F2F2F4] px-2.5 py-0.5 text-[11px] font-medium text-[#595959]">
+                                  Sold out
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {item.description && (
+                            <p className="mt-1.5 text-[12.5px] text-[#595959] line-clamp-2 leading-snug">
+                              {item.description}
+                            </p>
+                          )}
+
+                          {ings.length > 0 && (
+                            <div className="mt-2 flex flex-wrap items-center gap-1">
+                              {ings.slice(0, 3).map((ing) => (
+                                <span
+                                  key={ing}
+                                  className="inline-flex items-center rounded-full border border-black/[0.05] bg-[#F5F5F7] px-2 py-0.5 text-[11px] font-normal text-[#525252]"
+                                >
+                                  {ing}
+                                </span>
+                              ))}
+                              {ings.length > 3 && (
+                                <span className="inline-flex items-center rounded-full bg-[#F5F5F7] px-2 py-0.5 text-[11px] font-medium text-[#737373] tnum">
+                                  +{ings.length - 3}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
