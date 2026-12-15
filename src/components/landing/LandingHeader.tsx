@@ -38,7 +38,7 @@ export function LandingHeader() {
   return (
     <header className="sticky top-0 z-30 h-[72px] px-4 flex items-center justify-center pointer-events-none">
       <div
-        className={`pointer-events-auto flex h-12 w-full items-center justify-between gap-4 rounded-full px-4 transition-[max-width,background-color,border-color,box-shadow] duration-[280ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${
+        className={`pointer-events-auto flex h-12 w-full items-center justify-between gap-4 rounded-full pl-5 pr-2 transition-[max-width,background-color,border-color,box-shadow] duration-[280ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${
           scrolled
             ? 'max-w-[520px] border border-black/[0.08] bg-white/85 shadow-[0_10px_30px_-14px_rgba(0,0,0,0.14)] backdrop-blur-xl'
             : 'max-w-[840px] border border-transparent bg-white/0 shadow-none'

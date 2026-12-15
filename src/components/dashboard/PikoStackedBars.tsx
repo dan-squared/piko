@@ -214,17 +214,26 @@ export function PikoStackedBars({
         className="stb-plot w-full"
         style={{ height: CH + 4 }}
         onPointerDown={(e) => {
-          try {
-            e.currentTarget.setPointerCapture(e.pointerId);
-          } catch {}
-          pick(e);
+          if (e.pointerType === 'mouse') {
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {}
+            pick(e);
+          } else {
+            pick(e);
+          }
         }}
-        onPointerMove={pick}
+        onPointerMove={(e) => {
+          if (e.pointerType === 'mouse') {
+            pick(e);
+          }
+        }}
         onPointerUp={(e) => {
-          try {
-            e.currentTarget.releasePointerCapture(e.pointerId);
-          } catch {}
-          if (e.pointerType !== 'mouse') setAt(null);
+          if (e.pointerType === 'mouse') {
+            try {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            } catch {}
+          }
         }}
         onPointerCancel={() => setAt(null)}
         onPointerLeave={() => setAt(null)}
